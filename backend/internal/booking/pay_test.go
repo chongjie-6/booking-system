@@ -6,11 +6,16 @@ import (
 	"booking-system/pkg/response"
 	"booking-system/pkg/stripe"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,9 +56,10 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestPayAndCancel checks booking from a payment: it's idempotent (also when the page and the webhook race), checks
-// whose payment it is, refunds when the seats are gone or the price is wrong, never books a refunded payment, and that
-// cancelling refunds and frees the seats only for the owner, up to an hour before the showing. Needs DATABASE_URL. The
-// booking code commits, so rows are deleted after.
+// whose payment it is, ignores payments it didn't start, refunds when the seats are gone or the price is wrong, never
+// books a refunded payment, and that cancelling refunds and frees the seats only for the owner, up to an hour before the
+// showing, as does a full refund in Stripe's dashboard. Needs DATABASE_URL. The booking code commits, so rows are
+// deleted after.
 func TestPayAndCancel(t *testing.T) {
 	if os.Getenv("DATABASE_URL") == "" {
 		t.Skip("DATABASE_URL not set")
@@ -127,6 +133,11 @@ func TestPayAndCancel(t *testing.T) {
 	if again, err := book(ctx, later, alice, seats[:2], fake.intents["pi_ok"]); err != nil || again != b {
 		t.Fatalf("book after the other path booked it = %+v, %v; want the same booking %+v", again, err, b)
 	}
+	// A payment this app didn't start, e.g. one taken in Stripe's dashboard, is neither booked nor refunded.
+	fake.intents["pi_foreign"] = stripe.PaymentIntent{ID: "pi_foreign", Amount: 500, Status: "succeeded"}
+	if _, err := confirm(ctx, "pi_foreign", "", ""); !errors.Is(err, errNoPayment) {
+		t.Fatalf("webhook for a foreign payment = %v, want errNoPayment", err)
+	}
 	if got, _ := dbListUserBookings(ctx, db.Pool, alice, b.Ref); len(got) != 1 || got[0].BookingID != b.BookingID {
 		t.Fatalf("lookup by ref %s = %+v", b.Ref, got)
 	}
@@ -187,5 +198,33 @@ func TestPayAndCancel(t *testing.T) {
 	}
 	if err := cancel(ctx, s.BookingID, alice); !errors.Is(err, errTooLate) {
 		t.Fatalf("cancel within the hour = %v, want errTooLate", err)
+	}
+
+	// Refunded in full in Stripe's dashboard: the webhook deletes the booking, freeing its seat. A partial refund doesn't.
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+	webhook := func(body string) int {
+		ts := strconv.FormatInt(time.Now().Unix(), 10)
+		mac := hmac.New(sha256.New, []byte("whsec_test"))
+		mac.Write([]byte(ts + "." + body))
+		r := httptest.NewRequest(http.MethodPost, "/payments/webhook", strings.NewReader(body))
+		r.Header.Set("Stripe-Signature", "t="+ts+",v1="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		Webhook(w, r)
+		return w.Code
+	}
+	refunded := func(full bool) string {
+		return fmt.Sprintf(`{"type":"charge.refunded","data":{"object":{"id":"ch_1","payment_intent":"pi_soon","refunded":%t}}}`, full)
+	}
+	if code := webhook(refunded(false)); code != http.StatusOK {
+		t.Fatalf("partial refund webhook = %d", code)
+	}
+	if f, _ := checkSeats(ctx, db.Pool, soon, seats[:1]); f.Free != 0 {
+		t.Fatalf("seat after a partial refund is free; want it still booked")
+	}
+	if code := webhook(refunded(true)); code != http.StatusOK {
+		t.Fatalf("full refund webhook = %d", code)
+	}
+	if f, err := checkSeats(ctx, db.Pool, soon, seats[:1]); err != nil || f.Free != 1 {
+		t.Fatalf("seat after a full refund = %+v, %v; want it free", f, err)
 	}
 }

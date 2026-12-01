@@ -110,9 +110,10 @@ func Create(w http.ResponseWriter, r *http.Request) {
 	response.Created(w, b)
 }
 
-// Webhook books the seats for each payment_intent.succeeded event Stripe sends, so a booking is made even if the buyer
-// closes the tab straight after paying. Takes Stripe's request; responds 200 once the event is handled (booked, already
-// booked, or refunded), 400 if the signature is wrong, or 500 so that Stripe sends it again later.
+// Webhook handles the events Stripe sends. payment_intent.succeeded books the seats, so a booking is made even if the
+// buyer closes the tab straight after paying. charge.refunded, once a payment is refunded in full (e.g. by staff in
+// Stripe's dashboard), deletes its booking, freeing the seats. Takes Stripe's request; responds 200 once the event is
+// handled (booked, already booked, refunded, or not ours), 400 if the signature is wrong, or 500 so Stripe sends it again later.
 func Webhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 	if err == nil {
@@ -122,7 +123,9 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		Type string `json:"type"`
 		Data struct {
 			Object struct {
-				ID string `json:"id"`
+				ID            string `json:"id"`
+				PaymentIntent string `json:"payment_intent"` // on a charge
+				Refunded      bool   `json:"refunded"`       // on a charge: refunded in full
 			} `json:"object"`
 		} `json:"data"`
 	}
@@ -133,13 +136,17 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, response.ErrBadRequest)
 		return
 	}
-	if e.Type == "payment_intent.succeeded" {
-		_, err := confirm(r.Context(), e.Data.Object.ID, "", "")
-		if _, settled := errors.AsType[*response.AppError](err); err != nil && !settled {
-			log.Printf("webhook %s: %v", e.Data.Object.ID, err)
-			response.Error(w, err)
-			return
-		}
+	o := e.Data.Object
+	switch {
+	case e.Type == "payment_intent.succeeded":
+		_, err = confirm(r.Context(), o.ID, "", "")
+	case e.Type == "charge.refunded" && o.Refunded:
+		err = dbDeleteBookingByPayment(r.Context(), db.Pool, o.PaymentIntent)
+	}
+	if _, settled := errors.AsType[*response.AppError](err); err != nil && !settled {
+		log.Printf("webhook %s %s: %v", e.Type, o.ID, err)
+		response.Error(w, err)
+		return
 	}
 	response.Ok(w, nil, nil)
 }
@@ -194,7 +201,9 @@ func confirm(ctx context.Context, piID, eventID, userID string) (Booking, error)
 		return Booking{}, err
 	}
 	m := pi.Metadata
-	if eventID != "" && (m["event_id"] != eventID || m["user_id"] != userID) {
+	// No showing in its metadata means this app didn't start it (e.g. a charge taken in Stripe's dashboard): it's not
+	// ours to book, nor to refund.
+	if m["event_id"] == "" || eventID != "" && (m["event_id"] != eventID || m["user_id"] != userID) {
 		return Booking{}, errNoPayment
 	}
 	if pi.Status != "succeeded" {

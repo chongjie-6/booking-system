@@ -31,7 +31,7 @@ Settings come from environment variables, or from `backend/.env` (gitignored), w
 | `TMDB_TOKEN` | no | [TMDB](https://www.themoviedb.org/settings/api) API read access token. The seed already carries TMDB's synopsis, runtime, poster, backdrop and YouTube trailer for its films; with the token, the backend fetches them within a minute for any film with a TMDB ID that the seed doesn't cover, and without it those films keep a drawn poster. TMDB's API is free for non-commercial use, and its terms require the credit in the page footer |
 | `TRUST_PROXY` | no | `true` to take the client IP (for rate limits and login alerts) from `X-Real-IP`. Set it only when every request comes through a proxy that overwrites that header, like the frontend image's nginx; otherwise clients could forge it |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | for booking | Stripe API keys (`sk_test_...`, `pk_test_...`). Without them checkout says payments aren't available. See [Payments](#payments) |
-| `STRIPE_WEBHOOK_SECRET` | for booking | Signing secret (`whsec_...`) of the webhook that sends `payment_intent.succeeded` to `/payments/webhook` |
+| `STRIPE_WEBHOOK_SECRET` | for booking | Signing secret (`whsec_...`) of the webhook that sends `payment_intent.succeeded` and `charge.refunded` to `/payments/webhook` |
 | `RESEND_API_KEY`, `EMAIL_FROM` | no | [Resend](https://resend.com) key and sender for tickets, login alerts, password resets and other account emails; without them no emails are sent, and the events that would have sent them are dropped |
 
 `docker-compose.yml` runs Postgres 18, Redis, Kafka and Kafka Connect (Debezium) locally; its header lists the matching settings. If you already run one of them, start only the others, e.g. `docker compose up -d redis kafka connect connect-init`.
@@ -100,10 +100,10 @@ and open http://localhost:8081. Compose points the backend at its own Postgres, 
 Checkout takes card payments through [Stripe](https://stripe.com), in test mode during development (free, no real money). Put the test keys from the Stripe dashboard in `backend/.env`. The checkout page gets the publishable key from the backend, so the frontend needs no setting. To receive webhooks locally, run the [Stripe CLI](https://stripe.com/docs/stripe-cli), which prints the `STRIPE_WEBHOOK_SECRET` to use:
 
 ```sh
-stripe listen --events payment_intent.succeeded --forward-to localhost:8080/payments/webhook   # or localhost:8081 for the Docker stack
+stripe listen --events payment_intent.succeeded,charge.refunded --forward-to localhost:8080/payments/webhook   # or localhost:8081 for the Docker stack
 ```
 
-Pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC. In production, add the webhook endpoint in the dashboard instead.
+Pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC. In production, add the webhook endpoint in the dashboard instead, with both events. A payment refunded in full in the dashboard cancels its booking and frees the seats; a partial refund leaves the booking. Payments this app didn't start (no showing in their metadata) are left alone.
 
 ### Staff
 

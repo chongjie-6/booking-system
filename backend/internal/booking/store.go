@@ -147,6 +147,13 @@ func dbBookingByPayment(ctx context.Context, q db.Querier, paymentIntentID strin
 	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Booking])
 }
 
+// dbDeleteBookingByPayment deletes the booking a payment made, if there is one, which frees its seats. Takes a context,
+// querier and intent ID; returns the database error.
+func dbDeleteBookingByPayment(ctx context.Context, q db.Querier, paymentIntentID string) error {
+	_, err := q.Exec(ctx, `DELETE FROM bookings WHERE payment_intent_id = $1`, paymentIntentID)
+	return err
+}
+
 // dbLockBooking locks one of the user's bookings for cancelling, until the transaction ends. Takes the transaction,
 // booking ID, user ID, and the latest start time that can't be cancelled any more; returns the booking's payment and
 // whether its showing starts after cutoff, or pgx.ErrNoRows if the user has no such booking.
