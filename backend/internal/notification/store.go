@@ -27,11 +27,10 @@ type ticket struct {
 	TotalCents int
 }
 
-// dbGetTicket fetches a booking's film, time, cinema and screen, format, seats and total. Takes a context and booking
-// ID; returns the ticket or the database error.
-func dbGetTicket(ctx context.Context, bookingID string) (ticket, error) {
-	var t ticket
-	err := db.Pool.QueryRow(ctx, `
+// dbGetTicket fetches a booking's film, time, cinema and screen, format, seats and total. Takes a context, querier and
+// booking ID; returns the ticket or the database error.
+func dbGetTicket(ctx context.Context, q db.Querier, bookingID string) (ticket, error) {
+	rows, _ := q.Query(ctx, `
 	SELECT m.title,
 	to_char(e.starts_at AT TIME ZONE c.time_zone, 'Dy FMDD Mon, FMHH12:MI am'),
 	c.name || ' · ' || r.name,
@@ -48,6 +47,6 @@ func dbGetTicket(ctx context.Context, bookingID string) (ticket, error) {
 	JOIN seats s ON s.seat_id = bs.seat_id
 	WHERE b.booking_id = @booking_id
 	GROUP BY m.title, e.starts_at, c.cinema_id, r.name, f.name
-	`, pgx.NamedArgs{"booking_id": bookingID}).Scan(&t.Title, &t.When, &t.Where, &t.Format, &t.Seats, &t.TotalCents)
-	return t, err
+	`, pgx.NamedArgs{"booking_id": bookingID})
+	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[ticket])
 }

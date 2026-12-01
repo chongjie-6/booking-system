@@ -205,15 +205,28 @@ function Showing({
   const [editing, setEditing] = useState(false);
   const start = new Date(showing.startsAt);
   const when = `${formatDay(start, showing.timeZone)}, ${formatTime(start, showing.timeZone)}`;
-  const remove = useDelete(`/admin/events/${showing.eventID}`, `Delete the ${when} showing?`, onSaved);
+  const n = showing.booked;
+  const remove = useDelete(
+    `/admin/events/${showing.eventID}`,
+    n
+      ? `Cancel the ${when} showing? Its ${n} sold seat${n === 1 ? "" : "s"} will be refunded and their buyers emailed.`
+      : `Delete the ${when} showing?`,
+    onSaved,
+  );
 
   return (
     <li>
       <p>
-        {when} · {showing.room} · {showing.format} · {showing.booked} seat{showing.booked === 1 ? "" : "s"} sold
+        {when} · {showing.room} · {showing.format} · {n} seat{n === 1 ? "" : "s"} sold
       </p>
-      {showing.booked ? (
-        <p className="rule">Sold seats lock a showing, so it can't be changed or deleted.</p>
+      {n ? (
+        <div className="row-actions">
+          <p className="rule">Sold seats lock its time and screen.</p>
+          <button className="link" onClick={remove.run} disabled={remove.busy}>
+            {remove.busy ? "Refunding…" : "Cancel showing"}
+          </button>
+          <Status error={remove.error} notice="" />
+        </div>
       ) : (
         <div className="row-actions">
           <button className="link" onClick={() => setEditing(!editing)} aria-expanded={editing}>

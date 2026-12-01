@@ -50,7 +50,7 @@ type Movie struct {
 	Showings       []Showing `db:"showings" json:"showings"`
 }
 
-// Showing is an upcoming showing. Booked is how many seats are sold; a showing with any can't be changed.
+// Showing is an upcoming showing. Booked is how many seats are sold; a showing with any can't be changed, only cancelled.
 // TimeZone is its cinema's, which its time is shown and edited on.
 type Showing struct {
 	EventID  string    `json:"eventID"`

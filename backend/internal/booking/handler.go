@@ -264,6 +264,8 @@ func book(ctx context.Context, eventID, userID string, seatIDs []string, pi stri
 		switch pgErr.Code {
 		case "23505":
 			return Booking{}, errSeatsTaken // a seat sold since checkSeats
+		case "23503":
+			return Booking{}, errNoShowing // staff cancelled the showing meanwhile
 		}
 	}
 	return Booking{}, err
@@ -293,6 +295,47 @@ func cancel(ctx context.Context, bookingID, userID string) error {
 		_, err = tx.Exec(ctx, `DELETE FROM bookings WHERE booking_id = $1`, bookingID)
 		return err
 	})
+}
+
+// CancelShowing refunds, emails and deletes every booking for a showing staff are cancelling. Each booking is done in its
+// own transaction, so if a refund fails only the bookings not yet refunded are left, and calling it again finishes them.
+// Takes a context and event ID; returns errRefundFailed or the database error.
+func CancelShowing(ctx context.Context, eventID string) error {
+	rows, _ := db.Pool.Query(ctx, `SELECT booking_id FROM bookings WHERE event_id = $1`, eventID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+			var userID string
+			var paymentIntentID *string
+			err := tx.QueryRow(ctx, `SELECT user_id, payment_intent_id FROM bookings WHERE booking_id = $1 FOR UPDATE`, id).
+				Scan(&userID, &paymentIntentID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // the user cancelled it meanwhile
+			}
+			if err != nil {
+				return err
+			}
+			// Queued before the delete, since the email describes the booking.
+			if err := notification.SendShowingCancelledNotification(ctx, tx, userID, id, refOf(id)); err != nil {
+				return err
+			}
+			if paymentIntentID != nil {
+				if err := stripe.Refund(ctx, *paymentIntentID); err != nil {
+					log.Printf("refund %s: %v", *paymentIntentID, err)
+					return errRefundFailed
+				}
+			}
+			_, err = tx.Exec(ctx, `DELETE FROM bookings WHERE booking_id = $1`, id)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refOf makes a booking's short reference. The UUIDv7's last 8 hex digits are random, so they make a code that's easy

@@ -23,6 +23,7 @@ const (
 	suspiciousActivity = "suspiciousActivity"
 	passwordReset      = "passwordReset"
 	bookingConfirmed   = "bookingConfirmed"
+	showingCancelled   = "showingCancelled"
 )
 
 // resetTTL is how long a password reset link works, counted from when the email is sent.
@@ -58,6 +59,28 @@ func SendBookingConfirmedNotification(ctx context.Context, q db.Querier, userID,
 	return outbox.Enqueue(ctx, q, mq.NotificationsTopic, userID, event{Type: bookingConfirmed, UserID: userID, BookingID: bookingID, Ref: ref})
 }
 
+// SendShowingCancelledNotification saves a showing-cancelled event, carrying the booking's ticket, to the outbox. Pass
+// the transaction that deletes the booking, before the delete, since the email goes out after the booking is gone.
+// Takes a context, querier, user ID, booking ID and its reference; returns the lookup or insert error.
+func SendShowingCancelledNotification(ctx context.Context, q db.Querier, userID, bookingID, ref string) error {
+	t, err := dbGetTicket(ctx, q, bookingID)
+	if err != nil {
+		return err
+	}
+	return outbox.Enqueue(ctx, q, mq.NotificationsTopic, userID, event{Type: showingCancelled, UserID: userID, BookingID: bookingID, Ref: ref, Ticket: &t})
+}
+
+// ticketData is what the booking emails' templates show.
+type ticketData struct {
+	FirstName, Ref string
+	ticket
+	Total string
+}
+
+func newTicketData(firstName, ref string, t ticket) ticketData {
+	return ticketData{firstName, ref, t, fmt.Sprintf("$%d.%02d", t.TotalCents/100, t.TotalCents%100)}
+}
+
 // sendBookingConfirmedEmail emails the user their tickets: film, time, cinema and screen, format, seats, total and
 // reference. Takes a context and the event's JSON; returns the decode, lookup, template or send error.
 func sendBookingConfirmedEmail(ctx context.Context, b []byte) error {
@@ -69,20 +92,36 @@ func sendBookingConfirmedEmail(ctx context.Context, b []byte) error {
 	if err != nil {
 		return err
 	}
-	t, err := dbGetTicket(ctx, e.BookingID)
+	t, err := dbGetTicket(ctx, db.Pool, e.BookingID)
 	if err != nil {
 		return err
 	}
-	data := struct {
-		FirstName, Ref string
-		ticket
-		Total string
-	}{u.FirstName, e.Ref, t, fmt.Sprintf("$%d.%02d", t.TotalCents/100, t.TotalCents%100)}
 	var body strings.Builder
-	if err := templates.ExecuteTemplate(&body, "booking_confirmed.html", data); err != nil {
+	if err := templates.ExecuteTemplate(&body, "booking_confirmed.html", newTicketData(u.FirstName, e.Ref, t)); err != nil {
 		return err
 	}
 	return email.Send(ctx, u.Email, "Your tickets for "+t.Title, body.String())
+}
+
+// sendShowingCancelledEmail tells the user staff cancelled their showing and refunded them, from the ticket in the event.
+// Takes a context and the event's JSON; returns the decode, user lookup, template or send error.
+func sendShowingCancelledEmail(ctx context.Context, b []byte) error {
+	var e event
+	if err := json.Unmarshal(b, &e); err != nil {
+		return err
+	}
+	if e.Ticket == nil {
+		return fmt.Errorf("showing cancelled event for %s has no ticket", e.BookingID)
+	}
+	u, err := user.GetUserService(ctx, e.UserID)
+	if err != nil {
+		return err
+	}
+	var body strings.Builder
+	if err := templates.ExecuteTemplate(&body, "showing_cancelled.html", newTicketData(u.FirstName, e.Ref, *e.Ticket)); err != nil {
+		return err
+	}
+	return email.Send(ctx, u.Email, "Your session of "+e.Ticket.Title+" is cancelled", body.String())
 }
 
 // sendPasswordResetEmail makes a reset token and emails the user a link to the frontend with it.

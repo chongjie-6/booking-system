@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"booking-system/internal/booking"
 	"booking-system/pkg/db"
 	"booking-system/pkg/middleware"
 	"booking-system/pkg/response"
@@ -139,15 +140,27 @@ func UpdateEvent(w http.ResponseWriter, r *http.Request) {
 	saveEvent(w, r, r.PathValue("id"))
 }
 
-// DeleteEvent deletes a showing that has no bookings. Deleting one with bookings would cascade to them, so it's refused.
-// Takes the event ID in the path; responds 200, or 404, 409 has bookings, 500.
+// DeleteEvent cancels a showing: each of its bookings is refunded, its buyer emailed, and deleted, then the showing is.
+// Takes the event ID in the path; responds 200, or 404, 502 a refund failed (the showing stays, with the bookings not
+// yet refunded, and deleting it again finishes the job), 500.
 func DeleteEvent(w http.ResponseWriter, r *http.Request) {
-	ctx, eventID := r.Context(), r.PathValue("id")
+	// Not cut short if staff leave the page: a booking Stripe has refunded must still be deleted.
+	ctx, eventID := context.WithoutCancel(r.Context()), r.PathValue("id")
 	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
-		if err := lockUnbooked(ctx, tx, eventID); err != nil {
+		// The lock holds off new bookings while the existing ones are refunded, each in its own transaction.
+		booked, err := lockEvent(ctx, tx, eventID)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM events WHERE event_id = $1`, eventID)
+		if booked {
+			if err := booking.CancelShowing(ctx, eventID); err != nil {
+				if _, ok := errors.AsType[*response.AppError](err); ok {
+					return errRefundsFailed
+				}
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM events WHERE event_id = $1`, eventID)
 		return err
 	})
 	if err != nil {
@@ -232,8 +245,12 @@ func saveEvent(w http.ResponseWriter, r *http.Request, eventID string) {
 	var id string
 	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
 		if eventID != "" {
-			if err := lockUnbooked(ctx, tx, eventID); err != nil {
+			booked, err := lockEvent(ctx, tx, eventID)
+			if err != nil {
 				return err
+			}
+			if booked {
+				return errHasBookings
 			}
 		}
 		overlaps, err := dbOverlaps(ctx, tx, eventID, req.MovieID, req.RoomID, req.StartsAt)
@@ -259,19 +276,14 @@ func saveEvent(w http.ResponseWriter, r *http.Request, eventID string) {
 	respond(w, eventID, id, err)
 }
 
-// lockUnbooked locks a showing for changing, and returns errNoEvent, errHasBookings, or the database error.
-func lockUnbooked(ctx context.Context, tx pgx.Tx, eventID string) error {
+// lockEvent locks a showing until the transaction ends, which also holds off new bookings for it. Returns whether it has
+// bookings, errNoEvent, or the database error.
+func lockEvent(ctx context.Context, tx pgx.Tx, eventID string) (bool, error) {
 	booked, err := dbLockEvent(ctx, tx, eventID)
 	if errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02" {
-		return errNoEvent
+		return false, errNoEvent
 	}
-	if err != nil {
-		return err
-	}
-	if booked {
-		return errHasBookings
-	}
-	return nil
+	return booked, err
 }
 
 // respond sends err, or 201 with the new ID when nothing was being replaced (oldID ""), else 200.

@@ -13,6 +13,7 @@ func Consume(ctx context.Context) {
 		suspiciousActivity: sendSuspiciousActivityEmail,
 		passwordReset:      sendPasswordResetEmail,
 		bookingConfirmed:   sendBookingConfirmedEmail,
+		showingCancelled:   sendShowingCancelledEmail,
 	}
 	// Without email there's nothing to send, so events are dropped rather than retried into the dead-letter topic, and no
 	// reset tokens are made for links that never go out. They're still read, so they don't all go out once email is set up.

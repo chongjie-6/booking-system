@@ -21,8 +21,8 @@ import (
 )
 
 // TestShowings checks films and showings can be added and changed, that a screen can't be double-booked, that showings
-// must be in the future and within the cinema's hours, and that a showing with bookings (or a film with showings) can't
-// be changed or deleted, and checking in at the door.
+// must be in the future and within the cinema's hours, that a showing with bookings (or a film with showings) can't be
+// changed, that cancelling a booked showing deletes its bookings and emails their buyers, and checking in at the door.
 // Needs DATABASE_URL. Handlers commit, so the rows are deleted after.
 func TestShowings(t *testing.T) {
 	if os.Getenv("DATABASE_URL") == "" {
@@ -63,6 +63,7 @@ func TestShowings(t *testing.T) {
 		t.Fatalf("create movie = %d", status)
 	}
 	t.Cleanup(func() {
+		db.Pool.Exec(ctx, `DELETE FROM outbox WHERE key = $1`, user)
 		db.Pool.Exec(ctx, `DELETE FROM users WHERE user_id = $1`, user)
 		db.Pool.Exec(ctx, `DELETE FROM events WHERE room_id = $1`, room)
 		db.Pool.Exec(ctx, `DELETE FROM rooms WHERE room_id = $1`, room)
@@ -131,9 +132,6 @@ func TestShowings(t *testing.T) {
 	if status, _ := call(UpdateEvent, http.MethodPut, first, showing(at.Add(-3*time.Hour))); status != http.StatusConflict {
 		t.Fatalf("change booked showing = %d, want 409", status)
 	}
-	if status, _ := call(DeleteEvent, http.MethodDelete, first, nil); status != http.StatusConflict {
-		t.Fatalf("delete booked showing = %d, want 409", status)
-	}
 	if status, _ := call(DeleteMovie, http.MethodDelete, movie, nil); status != http.StatusConflict {
 		t.Fatalf("delete film with showings = %d, want 409", status)
 	}
@@ -173,6 +171,17 @@ func TestShowings(t *testing.T) {
 	}
 	if status, _ := call(CheckIn, http.MethodPost, movie, nil); status != http.StatusNotFound {
 		t.Fatalf("check in unknown booking = %d, want 404", status)
+	}
+
+	// Cancelling the booked showing deletes its booking (unpaid, so there's no refund) and queues the email.
+	if status, _ := call(DeleteEvent, http.MethodDelete, first, nil); status != http.StatusOK {
+		t.Fatalf("cancel booked showing = %d, want 200", status)
+	}
+	var bookings, emails int
+	db.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM bookings WHERE booking_id = $1),
+		(SELECT count(*) FROM outbox WHERE key = $2 AND payload->>'type' = 'showingCancelled')`, booking, user).Scan(&bookings, &emails)
+	if bookings != 0 || emails != 1 {
+		t.Fatalf("after cancelling: %d bookings, %d emails queued; want 0 and 1", bookings, emails)
 	}
 }
 
