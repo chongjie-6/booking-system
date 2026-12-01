@@ -314,3 +314,13 @@ func dbSetSeats(ctx context.Context, tx pgx.Tx, roomID string, seats []seatReque
 	_, err := tx.Exec(ctx, `UPDATE rooms SET capacity = (SELECT count(*) FROM seats WHERE room_id = @room_id) WHERE room_id = @room_id`, args)
 	return err
 }
+
+// dbListStaff fetches every account with the admin role, by name. Takes a context and querier; returns them or the
+// database error.
+func dbListStaff(ctx context.Context, q db.Querier) ([]StaffMember, error) {
+	rows, _ := q.Query(ctx, `
+	SELECT user_id, first_name || ' ' || last_name AS name, email FROM users WHERE user_role = 'admin'
+	ORDER BY first_name, last_name
+	`)
+	return pgx.CollectRows(rows, pgx.RowToStructByName[StaffMember])
+}

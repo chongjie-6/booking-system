@@ -135,6 +135,11 @@ type seatRequest struct {
 	Type   string `json:"type" validate:"oneof=standard wheelchair companion premium"`
 }
 
+// staffRequest names the account to make staff.
+type staffRequest struct {
+	Email string `json:"email" validate:"required,email"`
+}
+
 // Cinema is a cinema as staff set it up: where it is, its clock and surcharge, its weekly hours, its exceptions from
 // today on, and its screens.
 type Cinema struct {
@@ -183,4 +188,11 @@ type RoomSeat struct {
 	Number int    `db:"seat_number" json:"number"`
 	Type   string `db:"seat_type" json:"type"`
 	Sold   bool   `db:"sold" json:"sold"`
+}
+
+// StaffMember is an account with the admin role.
+type StaffMember struct {
+	UserID string `db:"user_id" json:"userID"`
+	Name   string `db:"name" json:"name"`
+	Email  string `db:"email" json:"email"`
 }

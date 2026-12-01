@@ -36,4 +36,7 @@ var (
 	errRoomUsed    = response.NewError(http.StatusConflict, "This screen has had showings, so it can't be deleted.")
 	errSeatSold    = response.NewError(http.StatusConflict, "Seats that have been sold can't be removed. Change their type instead, or set up a new screen.")
 	errSeatTwice   = response.NewError(http.StatusBadRequest, "A seat is in the layout twice.")
+	errNoAccount   = response.NewError(http.StatusNotFound, "There's no account with that email.")
+	errNotStaff    = response.NewError(http.StatusNotFound, "That person isn't staff.")
+	errRemoveSelf  = response.NewError(http.StatusConflict, "You can't remove yourself from staff. Ask another staff member to.")
 )

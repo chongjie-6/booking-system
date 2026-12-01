@@ -15,12 +15,13 @@ import {
   type AdminShowing,
   type Format,
   type Room,
+  type StaffMember,
   type Surcharge,
 } from "@/lib/data";
 import { useTitle } from "@/lib/routes";
 
-// Staff manage films, showings, formats and seat surcharges here, and set up cinemas, their hours, screens and seats.
-// onChanged refreshes the public listings.
+// Staff manage films, showings, formats and seat surcharges; set up cinemas, their hours, screens and seats; and choose
+// who else is staff. onChanged refreshes the public listings.
 export default function Admin({
   user,
   onSignedIn,
@@ -36,7 +37,7 @@ export default function Admin({
     <main className="admin">
       <h1 tabIndex={-1}>Admin</h1>
       {user?.userRole === "admin" ? (
-        <Manage onChanged={onChanged} />
+        <Manage me={user.userID} onChanged={onChanged} />
       ) : user ? (
         <p className="none">This page is for cinema staff.</p>
       ) : user === null ? (
@@ -50,7 +51,7 @@ export default function Admin({
   );
 }
 
-function Manage({ onChanged }: { onChanged: () => void }) {
+function Manage({ me, onChanged }: { me: string; onChanged: () => void }) {
   // undefined while loading, null if it failed
   const [data, setData] = useState<{
     movies: AdminMovie[];
@@ -58,6 +59,7 @@ function Manage({ onChanged }: { onChanged: () => void }) {
     formats: Format[];
     surcharges: Surcharge[];
     cinemas: AdminCinema[];
+    staff: StaffMember[];
   } | null>();
   const [attempt, setAttempt] = useState(0);
 
@@ -68,8 +70,9 @@ function Manage({ onChanged }: { onChanged: () => void }) {
       api.get<Format[]>("/admin/formats"),
       api.get<Surcharge[]>("/admin/surcharges"),
       api.get<AdminCinema[]>("/admin/cinemas"),
+      api.get<StaffMember[]>("/admin/staff"),
     ]).then(
-      ([movies, rooms, formats, surcharges, cinemas]) => setData({ movies, rooms, formats, surcharges, cinemas }),
+      ([movies, rooms, formats, surcharges, cinemas, staff]) => setData({ movies, rooms, formats, surcharges, cinemas, staff }),
       () => setData(null),
     );
   }, [attempt]);
@@ -127,6 +130,10 @@ function Manage({ onChanged }: { onChanged: () => void }) {
       <section>
         <h2>Cinemas</h2>
         <Venues cinemas={data.cinemas} onSaved={saved} />
+      </section>
+      <section>
+        <h2>Staff</h2>
+        <Staff staff={data.staff} me={me} onSaved={saved} />
       </section>
     </>
   );
@@ -461,5 +468,61 @@ function SurchargeForm({ surcharges, onSaved }: { surcharges: Surcharge[]; onSav
         {busy ? "Saving…" : "Save surcharges"}
       </button>
     </form>
+  );
+}
+
+// Lists who can use this page, and lets staff add or remove others (but not themselves, so someone always can).
+function Staff({ staff, me, onSaved }: { staff: StaffMember[]; me: string; onSaved: () => void }) {
+  const { busy, error, notice, run } = useForm({});
+
+  return (
+    <>
+      <p className="rule">A change reaches someone's session within 15 minutes.</p>
+      <ul className="showings">
+        {staff.map((s) => (
+          <StaffItem key={s.userID} member={s} me={s.userID === me} onSaved={onSaved} />
+        ))}
+      </ul>
+      <form
+        className="fields"
+        onSubmit={(e) => {
+          const form = e.currentTarget;
+          run(e, async (f) => {
+            const email = f.email.trim();
+            await api.put("/admin/staff", { email });
+            form.reset();
+            onSaved();
+            return `${email} is now staff.`;
+          });
+        }}
+      >
+        <Field label="Email of an account to make staff" name="email" type="email" required />
+        <Status error={error} notice={notice} />
+        <button className="secondary" disabled={busy}>
+          {busy ? "Adding…" : "Make staff"}
+        </button>
+      </form>
+    </>
+  );
+}
+
+function StaffItem({ member, me, onSaved }: { member: StaffMember; me: boolean; onSaved: () => void }) {
+  const remove = useDelete(`/admin/staff/${member.userID}`, `Remove ${member.name} from staff?`, onSaved);
+
+  return (
+    <li>
+      <p>
+        <strong>{member.name}</strong> · {member.email}
+        {me && " · you"}
+      </p>
+      {!me && (
+        <div className="row-actions">
+          <button className="link" onClick={remove.run} disabled={remove.busy}>
+            Remove from staff
+          </button>
+          <Status error={remove.error} notice="" />
+        </div>
+      )}
+    </li>
   );
 }

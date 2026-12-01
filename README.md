@@ -107,7 +107,7 @@ Pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC. In 
 
 ### Staff
 
-Staff run the site from `/admin` (an **Admin** link appears in the header): films and showings, prices, and cinemas and their screens. Make an account staff with SQL; the role reaches its token at the next sign in or refresh, within 15 minutes:
+Staff run the site from `/admin` (an **Admin** link appears in the header): films and showings, prices, cinemas and their screens, and who else is staff. A role change reaches someone's token at their next sign in or refresh, within 15 minutes, and staff can't remove themselves, so someone always can. Make the first account staff with SQL:
 
 ```sh
 docker compose exec postgres psql -U booking -d booking -c "UPDATE users SET user_role = 'admin' WHERE email = 'you@example.com'"

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"booking-system/pkg/db"
+	"booking-system/pkg/middleware"
 	"booking-system/pkg/response"
 	"context"
 	"errors"
@@ -477,6 +478,47 @@ func SetSeats(w http.ResponseWriter, r *http.Request) {
 		err = errNoRoom
 	} else if code(err) == "23503" { // booking_seats still references it
 		err = errSeatSold
+	}
+	done(w, err)
+}
+
+// ListStaff returns every staff member. Takes the request; responds 200 with []StaffMember, or 500.
+func ListStaff(w http.ResponseWriter, r *http.Request) {
+	staff, err := dbListStaff(r.Context(), db.Pool)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Ok(w, staff, nil)
+}
+
+// AddStaff makes the account with a staffRequest body's email staff. They get the role at their next sign in or token
+// refresh, within 15 minutes. Takes the request; responds 200, or 400, 404 no such account, 500.
+func AddStaff(w http.ResponseWriter, r *http.Request) {
+	var req staffRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	found, err := dbExecOne(r.Context(), db.Pool, `UPDATE users SET user_role = 'admin' WHERE lower(email) = lower($1)`, req.Email)
+	if err == nil && !found {
+		err = errNoAccount
+	}
+	done(w, err)
+}
+
+// RemoveStaff makes a staff member an ordinary user, within 15 minutes as for AddStaff. Staff can't remove themselves,
+// so there's always someone left to manage the site. Takes the user ID in the path; responds 200, or 404 not staff,
+// 409 themselves, 500.
+func RemoveStaff(w http.ResponseWriter, r *http.Request) {
+	userID := r.PathValue("id")
+	if userID == middleware.User(r).UserID {
+		response.Error(w, errRemoveSelf)
+		return
+	}
+	found, err := dbExecOne(r.Context(), db.Pool, `UPDATE users SET user_role = 'user' WHERE user_id = $1 AND user_role = 'admin'`, userID)
+	if code(err) == "22P02" || err == nil && !found {
+		err = errNotStaff
 	}
 	done(w, err)
 }

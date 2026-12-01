@@ -120,6 +120,8 @@ export type AdminCinema = Omit<Cinema, 'opens' | 'closes' | 'note'> & {
 }
 // GET /admin/rooms/{id}/seats. A sold seat can't be removed, only given another type.
 export type RoomSeat = { row: string; number: number; type: Seat['type']; sold: boolean }
+// GET /admin/staff
+export type StaffMember = { userID: string; name: string; email: string }
 export type Format = { formatID: string; name: string; basePriceCents: number }
 export type Surcharge = { seatType: Seat['type']; surchargeCents: number }
 

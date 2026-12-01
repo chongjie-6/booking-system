@@ -242,7 +242,7 @@ func TestFormatsAndSurcharges(t *testing.T) {
 }
 
 // TestVenues checks staff can set up a cinema (with a known time zone and a unique name), its weekly and holiday hours,
-// a screen made as a grid and then reshaped (but never losing a sold seat).
+// a screen made as a grid and then reshaped (but never losing a sold seat), and who is staff (but not remove themselves).
 // Needs DATABASE_URL. Handlers commit, so the rows are deleted after.
 func TestVenues(t *testing.T) {
 	if os.Getenv("DATABASE_URL") == "" {
@@ -414,5 +414,25 @@ func TestVenues(t *testing.T) {
 	}
 	if status, _ := call(DeleteException, http.MethodDelete, nil, "id", cinema, "day", christmas); status != http.StatusNotFound {
 		t.Fatalf("drop them again = %d, want 404", status)
+	}
+
+	if status, _ := call(AddStaff, http.MethodPut, staffRequest{"OTHER@venues.test"}); status != http.StatusOK {
+		t.Fatalf("make staff by email in any case = %d, want 200", status)
+	}
+	if status, _ := call(AddStaff, http.MethodPut, staffRequest{"nobody@venues.test"}); status != http.StatusNotFound {
+		t.Fatalf("make unknown email staff = %d, want 404", status)
+	}
+	staff, err := dbListStaff(ctx, db.Pool)
+	if err != nil || !slices.ContainsFunc(staff, func(s StaffMember) bool { return s.UserID == other && s.Name == "Other User" }) {
+		t.Fatalf("staff = %+v, %v; want Other User", staff, err)
+	}
+	if status, _ := call(RemoveStaff, http.MethodDelete, nil, "id", me); status != http.StatusConflict {
+		t.Fatalf("remove myself = %d, want 409", status)
+	}
+	if status, _ := call(RemoveStaff, http.MethodDelete, nil, "id", other); status != http.StatusOK {
+		t.Fatalf("remove other = %d, want 200", status)
+	}
+	if status, _ := call(RemoveStaff, http.MethodDelete, nil, "id", other); status != http.StatusNotFound {
+		t.Fatalf("remove them again = %d, want 404", status)
 	}
 }

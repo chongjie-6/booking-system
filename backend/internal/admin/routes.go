@@ -5,8 +5,8 @@ import (
 	"net/http"
 )
 
-// Routes mounts the staff endpoints for managing films, showings, formats and seat surcharges; and cinemas, their
-// hours, screens and seats. All need an admin's access token. Takes the mux; returns nothing.
+// Routes mounts the staff endpoints for managing films, showings, formats and seat surcharges; cinemas, their hours,
+// screens and seats; and who is staff. All need an admin's access token. Takes the mux; returns nothing.
 func Routes(r *http.ServeMux) {
 	r.HandleFunc("GET /admin/movies", middleware.Admin(ListMovies))
 	r.HandleFunc("POST /admin/movies", middleware.Admin(CreateMovie))
@@ -34,4 +34,7 @@ func Routes(r *http.ServeMux) {
 	r.HandleFunc("DELETE /admin/rooms/{id}", middleware.Admin(DeleteRoom))
 	r.HandleFunc("GET /admin/rooms/{id}/seats", middleware.Admin(ListSeats))
 	r.HandleFunc("PUT /admin/rooms/{id}/seats", middleware.Admin(SetSeats))
+	r.HandleFunc("GET /admin/staff", middleware.Admin(ListStaff))
+	r.HandleFunc("PUT /admin/staff", middleware.Admin(AddStaff))
+	r.HandleFunc("DELETE /admin/staff/{id}", middleware.Admin(RemoveStaff))
 }
