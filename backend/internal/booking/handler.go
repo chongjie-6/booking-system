@@ -225,6 +225,10 @@ func confirm(ctx context.Context, piID, eventID, userID string) (Booking, error)
 // book makes the booking for a payment and queues the confirmation email in the same transaction. Takes a context, the
 // showing, user, seats and payment; returns the Booking (the existing one if this payment was booked meanwhile),
 // errNoShowing, errSeatsTaken, errPriceChanged, or the database error.
+//
+// The page and the webhook can book the same payment at once. Whichever is second sees its own seats taken, or hits
+// bookings_payment_intent_id_key, once the first commits, so any failure checks for that booking before it's taken as
+// a failure that confirm would refund.
 func book(ctx context.Context, eventID, userID string, seatIDs []string, pi stripe.PaymentIntent) (Booking, error) {
 	var b Booking
 	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
@@ -241,13 +245,19 @@ func book(ctx context.Context, eventID, userID string, seatIDs []string, pi stri
 		b.Ref = refOf(b.BookingID)
 		return notification.SendBookingConfirmedNotification(ctx, tx, userID, b.BookingID, b.Ref)
 	})
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-		if pgErr.ConstraintName == "bookings_payment_intent_id_key" { // the page and the webhook booked it at once
-			return dbBookingByPayment(ctx, db.Pool, pi.ID)
-		}
-		return Booking{}, errSeatsTaken // a seat sold since checkSeats
+	if err == nil {
+		return b, nil
 	}
-	return b, err
+	if booked, e := dbBookingByPayment(ctx, db.Pool, pi.ID); e == nil {
+		return booked, nil
+	}
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		switch pgErr.Code {
+		case "23505":
+			return Booking{}, errSeatsTaken // a seat sold since checkSeats
+		}
+	}
+	return Booking{}, err
 }
 
 // cancel refunds and deletes the user's booking, which frees its seats. The row stays locked until the refund is done,

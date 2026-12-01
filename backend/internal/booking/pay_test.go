@@ -50,9 +50,10 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// TestPayAndCancel checks booking from a payment: it's idempotent, checks whose payment it is, refunds when the seats
-// are gone or the price is wrong, never books a refunded payment, and that cancelling refunds and frees the seats only
-// for the owner, up to an hour before the showing. Needs DATABASE_URL. The booking code commits, so rows are deleted after.
+// TestPayAndCancel checks booking from a payment: it's idempotent (also when the page and the webhook race), checks
+// whose payment it is, refunds when the seats are gone or the price is wrong, never books a refunded payment, and that
+// cancelling refunds and frees the seats only for the owner, up to an hour before the showing. Needs DATABASE_URL. The
+// booking code commits, so rows are deleted after.
 func TestPayAndCancel(t *testing.T) {
 	if os.Getenv("DATABASE_URL") == "" {
 		t.Skip("DATABASE_URL not set")
@@ -120,6 +121,11 @@ func TestPayAndCancel(t *testing.T) {
 	}
 	if again, err := confirm(ctx, "pi_ok", "", ""); err != nil || again != b {
 		t.Fatalf("webhook after page = %+v, %v; want the same booking %+v", again, err, b)
+	}
+	// The webhook racing the page: it checked for a booking just before the page's committed, so it finds its own
+	// seats taken. That must come back as the booking, not as a clash that refunds it.
+	if again, err := book(ctx, later, alice, seats[:2], fake.intents["pi_ok"]); err != nil || again != b {
+		t.Fatalf("book after the other path booked it = %+v, %v; want the same booking %+v", again, err, b)
 	}
 	if got, _ := dbListUserBookings(ctx, db.Pool, alice, b.Ref); len(got) != 1 || got[0].BookingID != b.BookingID {
 		t.Fatalf("lookup by ref %s = %+v", b.Ref, got)
