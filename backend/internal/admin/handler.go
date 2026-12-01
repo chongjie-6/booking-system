@@ -57,7 +57,7 @@ func UpdateFormat(w http.ResponseWriter, r *http.Request) {
 
 // DeleteFormat deletes a format no showing uses. Takes the format ID in the path; responds 200, or 404, 409 in use, 500.
 func DeleteFormat(w http.ResponseWriter, r *http.Request) {
-	found, err := dbDeleteFormat(r.Context(), db.Pool, r.PathValue("id"))
+	found, err := dbExecOne(r.Context(), db.Pool, `DELETE FROM event_formats WHERE format_id = $1`, r.PathValue("id"))
 	if code(err) == "23503" { // events still reference it
 		err = errFormatInUse
 	} else if code(err) == "22P02" || err == nil && !found {
@@ -112,7 +112,7 @@ func UpdateMovie(w http.ResponseWriter, r *http.Request) {
 
 // DeleteMovie deletes a film with no showings. Takes the film ID in the path; responds 200, or 404, 409 has showings, 500.
 func DeleteMovie(w http.ResponseWriter, r *http.Request) {
-	found, err := dbDeleteMovie(r.Context(), db.Pool, r.PathValue("id"))
+	found, err := dbExecOne(r.Context(), db.Pool, `DELETE FROM movies WHERE movie_id = $1`, r.PathValue("id"))
 	if code(err) == "23503" { // events still reference it
 		err = errHasShowings
 	} else if code(err) == "22P02" || err == nil && !found {
@@ -246,14 +246,20 @@ func lockUnbooked(ctx context.Context, tx pgx.Tx, eventID string) error {
 
 // respond sends err, or 201 with the new ID when nothing was being replaced (oldID ""), else 200.
 func respond(w http.ResponseWriter, oldID, newID string, err error) {
-	switch {
-	case err != nil:
-		response.Error(w, err)
-	case oldID == "":
+	if err == nil && oldID == "" {
 		response.Created(w, created{newID})
-	default:
-		response.Ok(w, nil, nil)
+		return
 	}
+	done(w, err)
+}
+
+// done sends err, or 200.
+func done(w http.ResponseWriter, err error) {
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Ok(w, nil, nil)
 }
 
 // code returns err's Postgres error code, or "" if it isn't a Postgres error.
@@ -262,4 +268,215 @@ func code(err error) string {
 		return pgErr.Code
 	}
 	return ""
+}
+
+// ListCinemas returns every cinema with its weekly hours, exceptions from today on, and screens. Takes the request;
+// responds 200 with []Cinema, or 500.
+func ListCinemas(w http.ResponseWriter, r *http.Request) {
+	cinemas, err := dbListCinemas(r.Context(), db.Pool)
+	if err != nil {
+		log.Printf("admin list cinemas: %v", err)
+		response.Error(w, err)
+		return
+	}
+	response.Ok(w, cinemas, nil)
+}
+
+// CreateCinema adds a cinema, which is closed until it has hours. Takes a cinemaRequest body; responds 201 with its ID,
+// or 400 bad body or unknown time zone, 409 name taken, 500.
+func CreateCinema(w http.ResponseWriter, r *http.Request) {
+	saveCinema(w, r, "")
+}
+
+// UpdateCinema replaces a cinema's details. Takes the cinema ID in the path and a cinemaRequest body; responds 200, or
+// 400 as for CreateCinema, 404, 409 name taken, 500.
+func UpdateCinema(w http.ResponseWriter, r *http.Request) {
+	saveCinema(w, r, r.PathValue("id"))
+}
+
+// saveCinema inserts (cinemaID "") or replaces a cinema from the request body and responds as CreateCinema or UpdateCinema.
+func saveCinema(w http.ResponseWriter, r *http.Request, cinemaID string) {
+	var req cinemaRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	id, err := dbSaveCinema(r.Context(), db.Pool, cinemaID, req)
+	switch {
+	case code(err) == "23505": // cinemas_name_key
+		err = errCinemaName
+	case code(err) == "22023": // the time zone CHECK: time zone not recognized
+		err = errTimeZone
+	case errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02":
+		err = errNoCinema
+	}
+	respond(w, cinemaID, id, err)
+}
+
+// DeleteCinema deletes a cinema with no screens, and its hours. Takes the cinema ID in the path; responds 200, or 404,
+// 409 has screens, 500.
+func DeleteCinema(w http.ResponseWriter, r *http.Request) {
+	found, err := dbExecOne(r.Context(), db.Pool, `DELETE FROM cinemas WHERE cinema_id = $1`, r.PathValue("id"))
+	if code(err) == "23503" { // rooms still reference it
+		err = errHasScreens
+	} else if code(err) == "22P02" || err == nil && !found {
+		err = errNoCinema
+	}
+	done(w, err)
+}
+
+// SetHours replaces a cinema's weekly opening hours; a weekday left out is closed. Showings already scheduled stay.
+// Takes the cinema ID in the path and an hoursRequest body; responds 200, or 400 bad body, a weekday twice or opening
+// and closing at once, 404, 500.
+func SetHours(w http.ResponseWriter, r *http.Request) {
+	var req hoursRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	ctx, cinemaID := r.Context(), r.PathValue("id")
+	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error { return dbSetHours(ctx, tx, cinemaID, req.Hours) })
+	switch {
+	case errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02":
+		err = errNoCinema
+	case code(err) == "23505":
+		err = errDayTwice
+	case code(err) == "23514":
+		err = errSameTime
+	}
+	done(w, err)
+}
+
+// SetException sets a cinema's hours on one date in place of its weekly ones, e.g. closed on Christmas Day. Takes the
+// cinema ID and the date (YYYY-MM-DD, on the cinema's clock) in the path and an exceptionRequest body; responds 200, or
+// 400 bad body or date, or opening and closing at once, 404, 500.
+func SetException(w http.ResponseWriter, r *http.Request) {
+	var req exceptionRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	day, err := time.Parse(time.DateOnly, r.PathValue("day"))
+	if err != nil {
+		err = errBadDay
+	} else if (req.Opens == nil) != (req.Closes == nil) {
+		err = errHalfHours
+	} else {
+		err = dbSetException(r.Context(), db.Pool, r.PathValue("id"), day, req)
+	}
+	switch code(err) {
+	case "23503", "22P02":
+		err = errNoCinema
+	case "23514":
+		err = errSameTime
+	}
+	done(w, err)
+}
+
+// DeleteException drops a date's special hours, so the weekly ones apply again. Takes the cinema ID and date in the
+// path; responds 200, or 404, 500.
+func DeleteException(w http.ResponseWriter, r *http.Request) {
+	var found bool
+	var err error
+	if day, bad := time.Parse(time.DateOnly, r.PathValue("day")); bad == nil {
+		found, err = dbExecOne(r.Context(), db.Pool, `DELETE FROM cinema_hour_exceptions WHERE cinema_id = $1 AND day = $2`,
+			r.PathValue("id"), day.Format(time.DateOnly))
+	}
+	if err == nil && !found || code(err) == "22P02" {
+		err = errNoException
+	}
+	done(w, err)
+}
+
+// CreateRoom adds a screen to a cinema as a grid of standard seats, rows A, B, ... of seats 1, 2, ...; SetSeats shapes
+// it. Takes a roomRequest body; responds 201 with its ID, or 400 bad body or unknown cinema, 409 name taken there, 500.
+func CreateRoom(w http.ResponseWriter, r *http.Request) {
+	var req roomRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	id, err := dbCreateRoom(r.Context(), db.Pool, req)
+	switch code(err) {
+	case "23505":
+		err = errRoomName
+	case "23503":
+		err = errBadCinema
+	}
+	respond(w, "", id, err)
+}
+
+// RenameRoom renames a screen. Takes the room ID in the path and a nameRequest body; responds 200, or 400, 404,
+// 409 name taken at its cinema, 500.
+func RenameRoom(w http.ResponseWriter, r *http.Request) {
+	var req nameRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	found, err := dbExecOne(r.Context(), db.Pool, `UPDATE rooms SET name = $2 WHERE room_id = $1`, r.PathValue("id"), req.Name)
+	if code(err) == "23505" {
+		err = errRoomName
+	} else if code(err) == "22P02" || err == nil && !found {
+		err = errNoRoom
+	}
+	done(w, err)
+}
+
+// DeleteRoom deletes a screen that has never had a showing, with its seats. Takes the room ID in the path; responds
+// 200, or 404, 409 it has had showings, 500.
+func DeleteRoom(w http.ResponseWriter, r *http.Request) {
+	found, err := dbExecOne(r.Context(), db.Pool, `DELETE FROM rooms WHERE room_id = $1`, r.PathValue("id"))
+	if code(err) == "23503" { // showings, past or upcoming, reference it
+		err = errRoomUsed
+	} else if code(err) == "22P02" || err == nil && !found {
+		err = errNoRoom
+	}
+	done(w, err)
+}
+
+// ListSeats returns a screen's seat layout, saying which seats have been sold and so can't be removed. Takes the room
+// ID in the path; responds 200 with []RoomSeat, or 404, 500.
+func ListSeats(w http.ResponseWriter, r *http.Request) {
+	seats, err := dbListRoomSeats(r.Context(), db.Pool, r.PathValue("id"))
+	if code(err) == "22P02" || err == nil && len(seats) == 0 { // a screen always has a seat
+		err = errNoRoom
+	}
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Ok(w, seats, nil)
+}
+
+// SetSeats makes a screen's seats match a layout: seats left out are removed, new ones added, and every seat takes the
+// layout's type, which prices future bookings only. Seats that have been sold can't be removed. Takes the room ID in the
+// path and a seatsRequest body; responds 200, or 400 bad body or a seat twice, 404, 409 a sold seat removed, 500.
+func SetSeats(w http.ResponseWriter, r *http.Request) {
+	var req seatsRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	type place struct {
+		row    string
+		number int
+	}
+	seen := map[place]bool{}
+	for _, s := range req.Seats {
+		p := place{s.Row, s.Number}
+		if seen[p] {
+			response.Error(w, errSeatTwice)
+			return
+		}
+		seen[p] = true
+	}
+	ctx, roomID := r.Context(), r.PathValue("id")
+	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error { return dbSetSeats(ctx, tx, roomID, req.Seats) })
+	if errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02" {
+		err = errNoRoom
+	} else if code(err) == "23503" { // booking_seats still references it
+		err = errSeatSold
+	}
+	done(w, err)
 }

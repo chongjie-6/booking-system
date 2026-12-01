@@ -83,3 +83,104 @@ type Room struct {
 	Capacity int    `db:"capacity" json:"capacity"`
 	TimeZone string `db:"time_zone" json:"timeZone"`
 }
+
+// cinemaRequest is a cinema to add or replace. Changing TimeZone keeps showings at the same instant, so their local
+// times move; Postgres rejects a zone it doesn't know.
+type cinemaRequest struct {
+	Name           string  `json:"name" validate:"required,max=100"`
+	SurchargeCents int     `json:"surchargeCents" validate:"min=0,max=100000"`
+	Address        string  `json:"address" validate:"required,max=200"`
+	City           string  `json:"city" validate:"required,max=100"`
+	State          string  `json:"state" validate:"required,max=50"`
+	Country        string  `json:"country" validate:"len=2,alpha,uppercase"`
+	PostalCode     string  `json:"postalCode" validate:"max=20"`
+	Lat            float64 `json:"lat" validate:"min=-90,max=90"`
+	Lng            float64 `json:"lng" validate:"min=-180,max=180"`
+	TimeZone       string  `json:"timeZone" validate:"required,max=64"`
+}
+
+// hoursRequest is a cinema's whole week; a weekday left out is closed.
+type hoursRequest struct {
+	Hours []DayHours `json:"hours" validate:"max=7,dive"`
+}
+
+// exceptionRequest is a cinema's hours on one date. Opens and Closes both nil means closed all day.
+type exceptionRequest struct {
+	Opens  *string `json:"opens" validate:"omitempty,datetime=15:04"`
+	Closes *string `json:"closes" validate:"omitempty,datetime=15:04"`
+	Note   string  `json:"note" validate:"max=100"`
+}
+
+// roomRequest is a new screen: a grid of Rows rows (A, B, ...) of SeatsPerRow standard seats, shaped after with seatsRequest.
+type roomRequest struct {
+	CinemaID    string `json:"cinemaID" validate:"required,uuid"`
+	Name        string `json:"name" validate:"required,max=50"`
+	Rows        int    `json:"rows" validate:"min=1,max=26"`
+	SeatsPerRow int    `json:"seatsPerRow" validate:"min=1,max=40"`
+}
+
+// nameRequest renames a screen.
+type nameRequest struct {
+	Name string `json:"name" validate:"required,max=50"`
+}
+
+// seatsRequest is a screen's whole seat layout. A position missing from it has no seat, which leaves a gap on the seat map.
+type seatsRequest struct {
+	Seats []seatRequest `json:"seats" validate:"required,min=1,max=1040,dive"`
+}
+
+type seatRequest struct {
+	Row    string `json:"row" validate:"required,max=3,alpha,uppercase"`
+	Number int    `json:"number" validate:"min=1,max=99"`
+	Type   string `json:"type" validate:"oneof=standard wheelchair companion premium"`
+}
+
+// Cinema is a cinema as staff set it up: where it is, its clock and surcharge, its weekly hours, its exceptions from
+// today on, and its screens.
+type Cinema struct {
+	CinemaID       string       `db:"cinema_id" json:"cinemaID"`
+	Name           string       `db:"name" json:"name"`
+	SurchargeCents int          `db:"surcharge_cents" json:"surchargeCents"`
+	Address        string       `db:"address" json:"address"`
+	City           string       `db:"city" json:"city"`
+	State          string       `db:"state" json:"state"`
+	Country        string       `db:"country" json:"country"`
+	PostalCode     string       `db:"postal_code" json:"postalCode"`
+	Lat            float64      `db:"lat" json:"lat"`
+	Lng            float64      `db:"lng" json:"lng"`
+	TimeZone       string       `db:"time_zone" json:"timeZone"`
+	Hours          []DayHours   `db:"hours" json:"hours"`
+	Exceptions     []Exception  `db:"exceptions" json:"exceptions"`
+	Rooms          []CinemaRoom `db:"rooms" json:"rooms"`
+}
+
+// DayHours is when a cinema opens on a weekday (0 = Sunday), as "HH:MM" on its clock. Closes at or before Opens means
+// after midnight.
+type DayHours struct {
+	Weekday int    `json:"weekday" validate:"min=0,max=6"`
+	Opens   string `json:"opens" validate:"datetime=15:04"`
+	Closes  string `json:"closes" validate:"datetime=15:04"`
+}
+
+// Exception is a date's hours in place of the weekly ones, e.g. closed (nil Opens and Closes) on Christmas Day.
+type Exception struct {
+	Day    string  `json:"day"` // YYYY-MM-DD
+	Opens  *string `json:"opens"`
+	Closes *string `json:"closes"`
+	Note   string  `json:"note"`
+}
+
+// CinemaRoom is one of a cinema's screens. Capacity is its seat count.
+type CinemaRoom struct {
+	RoomID   string `json:"roomID"`
+	Name     string `json:"name"`
+	Capacity int    `json:"capacity"`
+}
+
+// RoomSeat is a seat in a screen's layout. Sold means a booking has ever had it, so it can't be removed.
+type RoomSeat struct {
+	Row    string `db:"row_label" json:"row"`
+	Number int    `db:"seat_number" json:"number"`
+	Type   string `db:"seat_type" json:"type"`
+	Sold   bool   `db:"sold" json:"sold"`
+}

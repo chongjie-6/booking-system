@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { api, type User } from "@/lib/api";
 import { Auth, Field } from "@/components/Auth";
 import { Status } from "@/components/Status";
-import { useForm } from "@/lib/form";
+import { useDelete, useForm } from "@/lib/form";
+import { Venues } from "@/app/admin/venues";
 import {
   formatDay,
   formatTime,
   fromWallTime,
   money,
   wallTime,
+  type AdminCinema,
   type AdminMovie,
   type AdminShowing,
   type Format,
@@ -17,7 +19,8 @@ import {
 } from "@/lib/data";
 import { useTitle } from "@/lib/routes";
 
-// Staff manage films, showings, formats and seat surcharges here. Screens are set up with SQL. onChanged refreshes the public listings.
+// Staff manage films, showings, formats and seat surcharges here, and set up cinemas, their hours, screens and seats.
+// onChanged refreshes the public listings.
 export default function Admin({
   user,
   onSignedIn,
@@ -27,11 +30,11 @@ export default function Admin({
   onSignedIn: (u: User) => void;
   onChanged: () => void;
 }) {
-  useTitle("Films and showings");
+  useTitle("Admin");
 
   return (
     <main className="admin">
-      <h1 tabIndex={-1}>Films and showings</h1>
+      <h1 tabIndex={-1}>Admin</h1>
       {user?.userRole === "admin" ? (
         <Manage onChanged={onChanged} />
       ) : user ? (
@@ -54,6 +57,7 @@ function Manage({ onChanged }: { onChanged: () => void }) {
     rooms: Room[];
     formats: Format[];
     surcharges: Surcharge[];
+    cinemas: AdminCinema[];
   } | null>();
   const [attempt, setAttempt] = useState(0);
 
@@ -63,8 +67,9 @@ function Manage({ onChanged }: { onChanged: () => void }) {
       api.get<Room[]>("/admin/rooms"),
       api.get<Format[]>("/admin/formats"),
       api.get<Surcharge[]>("/admin/surcharges"),
+      api.get<AdminCinema[]>("/admin/cinemas"),
     ]).then(
-      ([movies, rooms, formats, surcharges]) => setData({ movies, rooms, formats, surcharges }),
+      ([movies, rooms, formats, surcharges, cinemas]) => setData({ movies, rooms, formats, surcharges, cinemas }),
       () => setData(null),
     );
   }, [attempt]);
@@ -77,13 +82,13 @@ function Manage({ onChanged }: { onChanged: () => void }) {
   if (data === undefined)
     return (
       <p className="none" role="status">
-        Loading films…
+        Loading…
       </p>
     );
   if (data === null)
     return (
       <p className="error" role="alert">
-        Couldn't load the films.{" "}
+        Couldn't load the admin data.{" "}
         <button className="link" onClick={() => setAttempt((a) => a + 1)}>
           Try again
         </button>
@@ -118,6 +123,10 @@ function Manage({ onChanged }: { onChanged: () => void }) {
       <section>
         <h2>Seat surcharges</h2>
         <SurchargeForm surcharges={data.surcharges} onSaved={saved} />
+      </section>
+      <section>
+        <h2>Cinemas</h2>
+        <Venues cinemas={data.cinemas} onSaved={saved} />
       </section>
     </>
   );
@@ -453,25 +462,4 @@ function SurchargeForm({ surcharges, onSaved }: { surcharges: Surcharge[]; onSav
       </button>
     </form>
   );
-}
-
-// Deletes path after the user confirms, then calls onDeleted. Returns run for a button, with busy and error states.
-function useDelete(path: string, question: string, onDeleted: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function run() {
-    if (!confirm(question)) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api.del(path);
-      onDeleted();
-    } catch (err) {
-      setError((err as Error).message);
-      setBusy(false);
-    }
-  }
-
-  return { busy, error, run };
 }

@@ -57,10 +57,10 @@ func dbSaveFormat(ctx context.Context, q db.Querier, formatID string, f formatRe
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
 }
 
-// dbDeleteFormat deletes a format. Takes a context, querier and format ID; returns whether it existed, or the database
-// error (23503 if any showing, past or upcoming, uses it).
-func dbDeleteFormat(ctx context.Context, q db.Querier, formatID string) (bool, error) {
-	tag, err := q.Exec(ctx, `DELETE FROM event_formats WHERE format_id = $1`, formatID)
+// dbExecOne runs a statement that changes or deletes one row. Takes a context, querier, the statement and its arguments;
+// returns whether it touched a row, or the database error (e.g. 23503 for a delete other rows still refer to).
+func dbExecOne(ctx context.Context, q db.Querier, sql string, args ...any) (bool, error) {
+	tag, err := q.Exec(ctx, sql, args...)
 	return tag.RowsAffected() == 1, err
 }
 
@@ -102,13 +102,6 @@ func dbSaveMovie(ctx context.Context, q db.Querier, movieID string, m movieReque
 		"synopsis": m.Synopsis, "tmdb_id": m.TMDBID, "featured": m.Featured,
 	})
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
-}
-
-// dbDeleteMovie deletes a film. Takes a context, querier and film ID; returns whether it existed, or the database
-// error (23503 if it still has showings).
-func dbDeleteMovie(ctx context.Context, q db.Querier, movieID string) (bool, error) {
-	tag, err := q.Exec(ctx, `DELETE FROM movies WHERE movie_id = $1`, movieID)
-	return tag.RowsAffected() == 1, err
 }
 
 // dbLockEvent locks a showing until the transaction ends, which also holds off new bookings for it (their foreign keys
@@ -183,4 +176,141 @@ func dbSaveEvent(ctx context.Context, q db.Querier, eventID string, e eventReque
 		"event_id": eventID, "movie_id": e.MovieID, "room_id": e.RoomID, "starts_at": e.StartsAt, "format_id": e.FormatID,
 	})
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+}
+
+// dbListCinemas fetches every cinema, by name, with its weekly hours, its exceptions from today on (on its clock), and
+// its screens by name. Takes a context and querier; returns the cinemas or the database error.
+func dbListCinemas(ctx context.Context, q db.Querier) ([]Cinema, error) {
+	rows, _ := q.Query(ctx, `
+	SELECT c.cinema_id, c.name, c.surcharge_cents, c.address, c.city, c.state, c.country, c.postal_code, c.lat, c.lng,
+	c.time_zone,
+	COALESCE((
+		SELECT json_agg(json_build_object(
+			'weekday', h.weekday, 'opens', to_char(h.opens, 'HH24:MI'), 'closes', to_char(h.closes, 'HH24:MI')
+		) ORDER BY h.weekday)
+		FROM cinema_hours h WHERE h.cinema_id = c.cinema_id
+	), '[]') AS hours,
+	COALESCE((
+		SELECT json_agg(json_build_object(
+			'day', x.day, 'opens', to_char(x.opens, 'HH24:MI'), 'closes', to_char(x.closes, 'HH24:MI'), 'note', x.note
+		) ORDER BY x.day)
+		FROM cinema_hour_exceptions x WHERE x.cinema_id = c.cinema_id AND x.day >= (now() AT TIME ZONE c.time_zone)::date
+	), '[]') AS exceptions,
+	COALESCE((
+		SELECT json_agg(json_build_object('roomID', r.room_id, 'name', r.name, 'capacity', r.capacity) ORDER BY r.name)
+		FROM rooms r WHERE r.cinema_id = c.cinema_id
+	), '[]') AS rooms
+	FROM cinemas c
+	ORDER BY c.name
+	`)
+	return pgx.CollectRows(rows, pgx.RowToStructByName[Cinema])
+}
+
+// dbSaveCinema inserts a cinema (cinemaID "") or replaces one. Takes a context, querier, cinema ID and request; returns
+// the cinema's ID, pgx.ErrNoRows if there's no such cinema, or the database error (23505 if the name is taken, 22023 for
+// an unknown time zone).
+func dbSaveCinema(ctx context.Context, q db.Querier, cinemaID string, c cinemaRequest) (string, error) {
+	sql := `
+	INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone)
+	VALUES (@name, @surcharge, @address, @city, @state, @country, @postal_code, @lat, @lng, @time_zone)
+	RETURNING cinema_id`
+	if cinemaID != "" {
+		sql = `
+		UPDATE cinemas SET name = @name, surcharge_cents = @surcharge, address = @address, city = @city, state = @state,
+		country = @country, postal_code = @postal_code, lat = @lat, lng = @lng, time_zone = @time_zone
+		WHERE cinema_id = @cinema_id
+		RETURNING cinema_id`
+	}
+	rows, _ := q.Query(ctx, sql, pgx.NamedArgs{
+		"cinema_id": cinemaID, "name": c.Name, "surcharge": c.SurchargeCents, "address": c.Address, "city": c.City,
+		"state": c.State, "country": c.Country, "postal_code": c.PostalCode, "lat": c.Lat, "lng": c.Lng, "time_zone": c.TimeZone,
+	})
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+}
+
+// dbSetHours replaces a cinema's weekly hours. Takes the transaction, cinema ID and hours; returns pgx.ErrNoRows if
+// there's no such cinema, or the database error (23505 for a weekday twice, 23514 for opening and closing at once).
+func dbSetHours(ctx context.Context, tx pgx.Tx, cinemaID string, hours []DayHours) error {
+	if err := tx.QueryRow(ctx, `SELECT cinema_id FROM cinemas WHERE cinema_id = $1 FOR UPDATE`, cinemaID).Scan(&cinemaID); err != nil {
+		return err
+	}
+	weekdays, opens, closes := make([]int, len(hours)), make([]string, len(hours)), make([]string, len(hours))
+	for i, h := range hours {
+		weekdays[i], opens[i], closes[i] = h.Weekday, h.Opens, h.Closes
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM cinema_hours WHERE cinema_id = $1`, cinemaID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+	INSERT INTO cinema_hours (cinema_id, weekday, opens, closes)
+	SELECT @cinema_id, d, o, c FROM unnest(@weekdays::smallint[], @opens::time[], @closes::time[]) AS h (d, o, c)
+	`, pgx.NamedArgs{"cinema_id": cinemaID, "weekdays": weekdays, "opens": opens, "closes": closes})
+	return err
+}
+
+// dbSetException sets a cinema's hours on one date (nil opens and closes: closed). Takes a context, querier, cinema ID,
+// date and request; returns the database error (23503 if there's no such cinema, 23514 for opening and closing at once).
+func dbSetException(ctx context.Context, q db.Querier, cinemaID string, day time.Time, x exceptionRequest) error {
+	_, err := q.Exec(ctx, `
+	INSERT INTO cinema_hour_exceptions (cinema_id, day, opens, closes, note) VALUES (@cinema_id, @day, @opens, @closes, @note)
+	ON CONFLICT (cinema_id, day) DO UPDATE SET opens = EXCLUDED.opens, closes = EXCLUDED.closes, note = EXCLUDED.note
+	`, pgx.NamedArgs{"cinema_id": cinemaID, "day": day.Format(time.DateOnly), "opens": x.Opens, "closes": x.Closes, "note": x.Note})
+	return err
+}
+
+// dbCreateRoom adds a screen with a grid of standard seats, rows A, B, ... of seats 1, 2, .... Takes a context, querier
+// and request; returns the screen's ID, or the database error (23503 if there's no such cinema, 23505 if the name is taken there).
+func dbCreateRoom(ctx context.Context, q db.Querier, r roomRequest) (string, error) {
+	rows, _ := q.Query(ctx, `
+	WITH r AS (
+		INSERT INTO rooms (cinema_id, name, capacity) VALUES (@cinema_id, @name, @rows::int * @per_row::int) RETURNING room_id
+	), s AS (
+		INSERT INTO seats (room_id, row_label, seat_number)
+		SELECT r.room_id, chr(64 + i), n FROM r, generate_series(1, @rows) AS i, generate_series(1, @per_row) AS n
+	)
+	SELECT room_id FROM r
+	`, pgx.NamedArgs{"cinema_id": r.CinemaID, "name": r.Name, "rows": r.Rows, "per_row": r.SeatsPerRow})
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+}
+
+// dbListRoomSeats fetches a screen's seats by row then number, each saying whether a booking has ever had it. Takes a
+// context, querier and room ID; returns the seats (none if there's no such screen) or the database error.
+func dbListRoomSeats(ctx context.Context, q db.Querier, roomID string) ([]RoomSeat, error) {
+	rows, _ := q.Query(ctx, `
+	SELECT s.row_label, s.seat_number, s.seat_type,
+	EXISTS (SELECT 1 FROM booking_seats bs WHERE bs.seat_id = s.seat_id AND bs.room_id = s.room_id) AS sold
+	FROM seats s
+	WHERE s.room_id = $1
+	ORDER BY s.row_label, s.seat_number
+	`, roomID)
+	return pgx.CollectRows(rows, pgx.RowToStructByName[RoomSeat])
+}
+
+// dbSetSeats makes a screen's seats match a layout: removes the seats not in it, adds the new ones, sets every seat's
+// type, and sets the screen's capacity to its seat count. Takes the transaction, room ID and seats; returns
+// pgx.ErrNoRows if there's no such screen, or the database error (23503 if a removed seat has been sold).
+func dbSetSeats(ctx context.Context, tx pgx.Tx, roomID string, seats []seatRequest) error {
+	if err := tx.QueryRow(ctx, `SELECT room_id FROM rooms WHERE room_id = $1 FOR UPDATE`, roomID).Scan(&roomID); err != nil {
+		return err
+	}
+	labels, numbers, types := make([]string, len(seats)), make([]int, len(seats)), make([]string, len(seats))
+	for i, s := range seats {
+		labels[i], numbers[i], types[i] = s.Row, s.Number, s.Type
+	}
+	args := pgx.NamedArgs{"room_id": roomID, "rows": labels, "numbers": numbers, "types": types}
+	if _, err := tx.Exec(ctx, `
+	DELETE FROM seats s
+	WHERE s.room_id = @room_id AND (s.row_label, s.seat_number) NOT IN (SELECT * FROM unnest(@rows::text[], @numbers::int[]))
+	`, args); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+	INSERT INTO seats (room_id, row_label, seat_number, seat_type)
+	SELECT @room_id, r, n, t::seat_type FROM unnest(@rows::text[], @numbers::int[], @types::text[]) AS x (r, n, t)
+	ON CONFLICT (room_id, row_label, seat_number) DO UPDATE SET seat_type = EXCLUDED.seat_type
+	`, args); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE rooms SET capacity = (SELECT count(*) FROM seats WHERE room_id = @room_id) WHERE room_id = @room_id`, args)
+	return err
 }

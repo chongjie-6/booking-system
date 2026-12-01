@@ -104,6 +104,22 @@ export type AdminMovie = Pick<Movie, 'movieID' | 'title' | 'genre' | 'runtimeMin
   showings: AdminShowing[]
 }
 export type Room = { roomID: string; name: string; capacity: number; timeZone: string }
+
+// Shapes returned by GET /admin/cinemas, for setting up cinemas. Times are "HH:MM" on the cinema's clock; weekday 0 is
+// Sunday; closes at or before opens means after midnight. An exception with no opens and closes is closed all day.
+export type DayHours = { weekday: number; opens: string; closes: string }
+export type HoursException = { day: string; opens: string | null; closes: string | null; note: string }
+export type CinemaRoom = { roomID: string; name: string; capacity: number }
+export type AdminCinema = Omit<Cinema, 'opens' | 'closes' | 'note'> & {
+  country: string
+  postalCode: string
+  surchargeCents: number
+  hours: DayHours[]
+  exceptions: HoursException[]
+  rooms: CinemaRoom[]
+}
+// GET /admin/rooms/{id}/seats. A sold seat can't be removed, only given another type.
+export type RoomSeat = { row: string; number: number; type: Seat['type']; sold: boolean }
 export type Format = { formatID: string; name: string; basePriceCents: number }
 export type Surcharge = { seatType: Seat['type']; surchargeCents: number }
 

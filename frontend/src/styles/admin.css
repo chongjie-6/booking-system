@@ -65,3 +65,9 @@
     margin: 0;
   }
 }
+
+/* In the seat editor, a place with no seat is an outline to click. */
+.seat.empty {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+}

@@ -5,8 +5,8 @@ import (
 	"net/http"
 )
 
-// Routes mounts the staff endpoints for managing films, showings, formats and seat surcharges. All need an admin's access token.
-// Screens are set up with SQL (see backend/seed.sql). Takes the mux; returns nothing.
+// Routes mounts the staff endpoints for managing films, showings, formats and seat surcharges; and cinemas, their
+// hours, screens and seats. All need an admin's access token. Takes the mux; returns nothing.
 func Routes(r *http.ServeMux) {
 	r.HandleFunc("GET /admin/movies", middleware.Admin(ListMovies))
 	r.HandleFunc("POST /admin/movies", middleware.Admin(CreateMovie))
@@ -22,4 +22,16 @@ func Routes(r *http.ServeMux) {
 	r.HandleFunc("POST /admin/events", middleware.Admin(CreateEvent))
 	r.HandleFunc("PUT /admin/events/{id}", middleware.Admin(UpdateEvent))
 	r.HandleFunc("DELETE /admin/events/{id}", middleware.Admin(DeleteEvent))
+	r.HandleFunc("GET /admin/cinemas", middleware.Admin(ListCinemas))
+	r.HandleFunc("POST /admin/cinemas", middleware.Admin(CreateCinema))
+	r.HandleFunc("PUT /admin/cinemas/{id}", middleware.Admin(UpdateCinema))
+	r.HandleFunc("DELETE /admin/cinemas/{id}", middleware.Admin(DeleteCinema))
+	r.HandleFunc("PUT /admin/cinemas/{id}/hours", middleware.Admin(SetHours))
+	r.HandleFunc("PUT /admin/cinemas/{id}/exceptions/{day}", middleware.Admin(SetException))
+	r.HandleFunc("DELETE /admin/cinemas/{id}/exceptions/{day}", middleware.Admin(DeleteException))
+	r.HandleFunc("POST /admin/rooms", middleware.Admin(CreateRoom))
+	r.HandleFunc("PUT /admin/rooms/{id}", middleware.Admin(RenameRoom))
+	r.HandleFunc("DELETE /admin/rooms/{id}", middleware.Admin(DeleteRoom))
+	r.HandleFunc("GET /admin/rooms/{id}/seats", middleware.Admin(ListSeats))
+	r.HandleFunc("PUT /admin/rooms/{id}/seats", middleware.Admin(SetSeats))
 }

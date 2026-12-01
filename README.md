@@ -107,13 +107,13 @@ Pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC. In 
 
 ### Staff
 
-Staff manage films and showings at `/admin` (an **Admin** link appears in the header). Make an account staff with SQL; the role reaches its token at the next sign in or refresh, within 15 minutes:
+Staff run the site from `/admin` (an **Admin** link appears in the header): films and showings, prices, and cinemas and their screens. Make an account staff with SQL; the role reaches its token at the next sign in or refresh, within 15 minutes:
 
 ```sh
 docker compose exec postgres psql -U booking -d booking -c "UPDATE users SET user_role = 'admin' WHERE email = 'you@example.com'"
 ```
 
-Screens and their seats are still set up with SQL, as in `backend/seed.sql`.
+Each cinema has an address and position (customers see cinemas nearest first), a time zone, a per-seat surcharge, weekly opening hours, and special hours for holidays. A new cinema has no hours, so it's closed until it's given some. A new screen starts as a grid of standard seats; its seat editor places premium seats, wheelchair spaces, companion seats and gaps for aisles, which show as gaps on the seat map. A seat that has ever been sold can't be removed, only given another type, and a screen that has had showings can't be deleted. Changing a seat's type or surcharge reprices bookings from then on; bookings keep what they paid.
 
 A showing can't start while its screen is showing another film, and must start and finish within its cinema's hours (`cinema_hours`, overridden for a date by `cinema_hour_exceptions`). Once a showing has sold seats it can't be changed or deleted.
 

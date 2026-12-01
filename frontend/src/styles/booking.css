@@ -119,6 +119,11 @@
   }
 }
 
+/* A place with no seat, e.g. an aisle, keeps the seats either side in their columns. */
+.seat-gap {
+  width: var(--seat-size);
+}
+
 /* Seat types are told apart by shape and marks as well as by label, for people who can't see the colours. */
 [data-type='companion'] {
   box-shadow: inset 0 0 0 2px var(--paper);

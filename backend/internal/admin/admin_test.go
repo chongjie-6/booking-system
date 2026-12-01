@@ -1,12 +1,20 @@
 package admin
 
 import (
+	"booking-system/pkg/auth"
 	"booking-system/pkg/db"
+	"booking-system/pkg/middleware"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -230,5 +238,181 @@ func TestFormatsAndSurcharges(t *testing.T) {
 	}
 	if status, _ := call(UpdateSurcharge, http.MethodPut, "type", "companion", surchargeRequest{SurchargeCents: -1}); status != http.StatusBadRequest {
 		t.Fatalf("negative surcharge = %d, want 400", status)
+	}
+}
+
+// TestVenues checks staff can set up a cinema (with a known time zone and a unique name), its weekly and holiday hours,
+// a screen made as a grid and then reshaped (but never losing a sold seat).
+// Needs DATABASE_URL. Handlers commit, so the rows are deleted after.
+func TestVenues(t *testing.T) {
+	if os.Getenv("DATABASE_URL") == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	db.Connect(ctx)
+	db.Migrate()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalECPrivateKey(key)
+	t.Setenv("JWT_PRIVATE_KEY", string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})))
+
+	// call runs h as the signed-in admin me, with the path values in pairs (name, value). It returns the status and any new ID.
+	var me string
+	call := func(h http.HandlerFunc, method string, body any, path ...string) (int, string) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, "/", strings.NewReader(string(b)))
+		for i := 0; i < len(path); i += 2 {
+			r.SetPathValue(path[i], path[i+1])
+		}
+		token, _ := auth.NewAccessToken(me, "admin")
+		r.AddCookie(&http.Cookie{Name: "access_token", Value: token})
+		w := httptest.NewRecorder()
+		middleware.Admin(h)(w, r)
+		var res struct{ Data created }
+		json.Unmarshal(w.Body.Bytes(), &res)
+		return w.Code, res.Data.ID
+	}
+	one := func(sql string, args ...any) string {
+		t.Helper()
+		var id string
+		if err := db.Pool.QueryRow(ctx, sql, args...).Scan(&id); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return id
+	}
+	me = one(`INSERT INTO users (first_name, last_name, email, user_role) VALUES ('Me', 'Admin', 'me@venues.test', 'admin') RETURNING user_id`)
+	other := one(`INSERT INTO users (first_name, last_name, email) VALUES ('Other', 'User', 'other@venues.test') RETURNING user_id`)
+	var cinema, room string
+	t.Cleanup(func() {
+		db.Pool.Exec(ctx, `DELETE FROM events WHERE room_id = $1`, room) // and the booking
+		db.Pool.Exec(ctx, `DELETE FROM movies WHERE title = 'Venues test'`)
+		db.Pool.Exec(ctx, `DELETE FROM event_formats WHERE name = 'Venues test'`)
+		db.Pool.Exec(ctx, `DELETE FROM rooms WHERE cinema_id = $1`, cinema)
+		db.Pool.Exec(ctx, `DELETE FROM cinemas WHERE name LIKE 'Venues test%'`)
+		db.Pool.Exec(ctx, `DELETE FROM users WHERE email LIKE '%@venues.test'`)
+	})
+
+	site := cinemaRequest{Name: "Venues test", Address: "1 Test St", City: "Perth", State: "WA", Country: "AU",
+		PostalCode: "6000", Lat: -31.95, Lng: 115.86, TimeZone: "Mars/Olympus_Mons"}
+	if status, _ := call(CreateCinema, http.MethodPost, site); status != http.StatusBadRequest {
+		t.Fatalf("cinema in an unknown time zone = %d, want 400", status)
+	}
+	site.TimeZone = "Australia/Perth"
+	status, cinema := call(CreateCinema, http.MethodPost, site)
+	if status != http.StatusCreated {
+		t.Fatalf("create cinema = %d", status)
+	}
+	if status, _ := call(CreateCinema, http.MethodPost, site); status != http.StatusConflict {
+		t.Fatalf("cinema with a taken name = %d, want 409", status)
+	}
+	site.SurchargeCents = 150
+	if status, _ := call(UpdateCinema, http.MethodPut, site, "id", cinema); status != http.StatusOK {
+		t.Fatalf("update cinema = %d, want 200", status)
+	}
+	if status, _ := call(UpdateCinema, http.MethodPut, site, "id", me); status != http.StatusNotFound {
+		t.Fatalf("update unknown cinema = %d, want 404", status)
+	}
+
+	week := hoursRequest{Hours: []DayHours{{0, "10:00", "22:00"}, {5, "09:30", "01:00"}}}
+	if status, _ := call(SetHours, http.MethodPut, week, "id", cinema); status != http.StatusOK {
+		t.Fatalf("set hours = %d, want 200", status)
+	}
+	for name, bad := range map[string]hoursRequest{
+		"a day twice":           {Hours: []DayHours{{1, "09:00", "17:00"}, {1, "10:00", "18:00"}}},
+		"opening as it closes":  {Hours: []DayHours{{1, "09:00", "09:00"}}},
+		"a time that isn't one": {Hours: []DayHours{{1, "9am", "17:00"}}},
+	} {
+		if status, _ := call(SetHours, http.MethodPut, bad, "id", cinema); status != http.StatusBadRequest {
+			t.Fatalf("hours with %s = %d, want 400", name, status)
+		}
+	}
+	if status, _ := call(SetHours, http.MethodPut, week, "id", me); status != http.StatusNotFound {
+		t.Fatalf("hours for unknown cinema = %d, want 404", status)
+	}
+	christmas := time.Now().AddDate(1, 0, 0).Format("2006") + "-12-25"
+	if status, _ := call(SetException, http.MethodPut, exceptionRequest{Note: "Christmas Day"}, "id", cinema, "day", christmas); status != http.StatusOK {
+		t.Fatalf("close on Christmas = %d, want 200", status)
+	}
+	opens := "10:00"
+	if status, _ := call(SetException, http.MethodPut, exceptionRequest{Opens: &opens}, "id", cinema, "day", christmas); status != http.StatusBadRequest {
+		t.Fatalf("exception with only an opening time = %d, want 400", status)
+	}
+	if status, _ := call(SetException, http.MethodPut, exceptionRequest{}, "id", cinema, "day", "25 Dec"); status != http.StatusBadRequest {
+		t.Fatalf("exception on a non-date = %d, want 400", status)
+	}
+
+	status, room = call(CreateRoom, http.MethodPost, roomRequest{CinemaID: cinema, Name: "Screen 1", Rows: 3, SeatsPerRow: 4})
+	if status != http.StatusCreated {
+		t.Fatalf("create screen = %d", status)
+	}
+	if status, _ := call(CreateRoom, http.MethodPost, roomRequest{CinemaID: cinema, Name: "Screen 1", Rows: 1, SeatsPerRow: 1}); status != http.StatusConflict {
+		t.Fatalf("screen with a taken name = %d, want 409", status)
+	}
+	if status, _ := call(CreateRoom, http.MethodPost, roomRequest{CinemaID: me, Name: "Screen 9", Rows: 1, SeatsPerRow: 1}); status != http.StatusBadRequest {
+		t.Fatalf("screen at an unknown cinema = %d, want 400", status)
+	}
+	cinemas, err := dbListCinemas(ctx, db.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Cinema
+	for _, c := range cinemas {
+		if c.CinemaID == cinema {
+			got = c
+		}
+	}
+	if got.SurchargeCents != 150 || len(got.Hours) != 2 || got.Hours[1] != (DayHours{5, "09:30", "01:00"}) ||
+		len(got.Exceptions) != 1 || got.Exceptions[0].Day != christmas || got.Exceptions[0].Opens != nil ||
+		len(got.Rooms) != 1 || got.Rooms[0].Capacity != 12 {
+		t.Fatalf("listed cinema = %+v", got)
+	}
+
+	// Sell B2, then reshape: A1 becomes a wheelchair space, B2 premium, C4 goes and D1 is new.
+	seat := one(`SELECT seat_id FROM seats WHERE room_id = $1 AND row_label = 'B' AND seat_number = 2`, room)
+	movie := one(`INSERT INTO movies (title, genre, runtime_minutes, rating) VALUES ('Venues test', 'Drama', 90, 'M') RETURNING movie_id`)
+	format := one(`INSERT INTO event_formats (name, base_price_cents) VALUES ('Venues test', 1500) RETURNING format_id`)
+	event := one(`INSERT INTO events (starts_at, room_id, movie_id, format_id) VALUES (now() + interval '1 day', $1, $2, $3) RETURNING event_id`, room, movie, format)
+	booking := one(`INSERT INTO bookings (event_id, user_id) VALUES ($1, $2) RETURNING booking_id`, event, other)
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents) VALUES ($1, $2, $3, $4, 1500)`,
+		booking, event, room, seat); err != nil {
+		t.Fatal(err)
+	}
+	var layout []seatRequest
+	for _, row := range []string{"A", "B", "C"} {
+		for n := 1; n <= 4; n++ {
+			layout = append(layout, seatRequest{row, n, "standard"})
+		}
+	}
+	layout[0].Type, layout[5].Type = "wheelchair", "premium"
+	reshaped := append(slices.Clone(layout[:11]), seatRequest{"D", 1, "standard"})
+	if status, _ := call(SetSeats, http.MethodPut, seatsRequest{reshaped}, "id", room); status != http.StatusOK {
+		t.Fatalf("reshape seats = %d, want 200", status)
+	}
+	seats, err := dbListRoomSeats(ctx, db.Pool, room)
+	if err != nil || len(seats) != 12 || seats[0] != (RoomSeat{"A", 1, "wheelchair", false}) ||
+		seats[5] != (RoomSeat{"B", 2, "premium", true}) || seats[10] != (RoomSeat{"C", 3, "standard", false}) ||
+		seats[11] != (RoomSeat{"D", 1, "standard", false}) {
+		t.Fatalf("seats after reshaping = %+v, %v", seats, err)
+	}
+	if status, _ := call(SetSeats, http.MethodPut, seatsRequest{slices.Delete(slices.Clone(reshaped), 5, 6)}, "id", room); status != http.StatusConflict {
+		t.Fatalf("remove the sold seat = %d, want 409", status)
+	}
+	if status, _ := call(SetSeats, http.MethodPut, seatsRequest{append(slices.Clone(reshaped), reshaped[0])}, "id", room); status != http.StatusBadRequest {
+		t.Fatalf("a seat twice = %d, want 400", status)
+	}
+	if status, _ := call(RenameRoom, http.MethodPut, nameRequest{"Screen 2"}, "id", room); status != http.StatusOK {
+		t.Fatalf("rename screen = %d, want 200", status)
+	}
+	if status, _ := call(DeleteRoom, http.MethodDelete, nil, "id", room); status != http.StatusConflict {
+		t.Fatalf("delete screen that has had showings = %d, want 409", status)
+	}
+	if status, _ := call(DeleteCinema, http.MethodDelete, nil, "id", cinema); status != http.StatusConflict {
+		t.Fatalf("delete cinema with screens = %d, want 409", status)
+	}
+	if status, _ := call(DeleteException, http.MethodDelete, nil, "id", cinema, "day", christmas); status != http.StatusOK {
+		t.Fatalf("drop Christmas hours = %d, want 200", status)
+	}
+	if status, _ := call(DeleteException, http.MethodDelete, nil, "id", cinema, "day", christmas); status != http.StatusNotFound {
+		t.Fatalf("drop them again = %d, want 404", status)
 	}
 }

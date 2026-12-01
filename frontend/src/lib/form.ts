@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 // Submits a form's fields, tracking busy, error and success states. messages maps a status to friendlier text.
 export function useForm(messages: Record<number, string>) {
@@ -24,4 +24,25 @@ export function useForm(messages: Record<number, string>) {
   }
 
   return { busy, error, notice, run };
+}
+
+// Deletes path after the user confirms, then calls onDeleted. Returns run for a button, with busy and error states.
+export function useDelete(path: string, question: string, onDeleted: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function run() {
+    if (!confirm(question)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.del(path);
+      onDeleted();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return { busy, error, run };
 }
