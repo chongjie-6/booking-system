@@ -52,6 +52,8 @@ type UserBooking struct {
 	EventID    string       `db:"event_id" json:"eventID"`
 	Title      string       `db:"title" json:"title"`
 	StartsAt   time.Time    `db:"starts_at" json:"startsAt"`
+	Cinema     string       `db:"cinema" json:"cinema"`
+	TimeZone   string       `db:"time_zone" json:"timeZone"` // the cinema's, which its times are shown in
 	Room       string       `db:"room" json:"room"`
 	TotalCents int          `db:"total_cents" json:"totalCents"` // what the seats sold for
 	Seats      []bookedSeat `db:"seats" json:"seats"`

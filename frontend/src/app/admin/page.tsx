@@ -6,8 +6,9 @@ import { useForm } from "@/lib/form";
 import {
   formatDay,
   formatTime,
+  fromWallTime,
   money,
-  toLocalInput,
+  wallTime,
   type AdminMovie,
   type AdminShowing,
   type Format,
@@ -182,13 +183,13 @@ function Showing({
 }) {
   const [editing, setEditing] = useState(false);
   const start = new Date(showing.startsAt);
-  const remove = useDelete(`/admin/events/${showing.eventID}`, `Delete the ${formatTime(start)} showing?`, onSaved);
+  const when = `${formatDay(start, showing.timeZone)}, ${formatTime(start, showing.timeZone)}`;
+  const remove = useDelete(`/admin/events/${showing.eventID}`, `Delete the ${when} showing?`, onSaved);
 
   return (
     <li>
       <p>
-        {formatDay(start)}, {formatTime(start)} · {showing.room} · {showing.format} ·{" "}
-        {showing.booked} seat{showing.booked === 1 ? "" : "s"} sold
+        {when} · {showing.room} · {showing.format} · {showing.booked} seat{showing.booked === 1 ? "" : "s"} sold
       </p>
       {showing.booked ? (
         <p className="rule">Sold seats lock a showing, so it can't be changed or deleted.</p>
@@ -284,10 +285,12 @@ function ShowingForm({
       onSubmit={(e) => {
         const form = e.currentTarget;
         run(e, async (f) => {
+          // The time is on the cinema's clock, wherever the staff member is.
+          const room = rooms.find((r) => r.roomID === f.roomID)!;
           const body = {
             movieID,
             roomID: f.roomID,
-            startsAt: new Date(f.startsAt).toISOString(), // the input's value is in the browser's time zone
+            startsAt: fromWallTime(f.startsAt, room.timeZone).toISOString(),
             formatID: f.formatID,
           };
           if (showing) await api.put(`/admin/events/${showing.eventID}`, body);
@@ -315,8 +318,13 @@ function ShowingForm({
           </select>
         </label>
         <label className="plain">
-          <span>Starts</span>
-          <input type="datetime-local" name="startsAt" required defaultValue={showing && toLocalInput(showing.startsAt)} />
+          <span>Starts (cinema's local time)</span>
+          <input
+            type="datetime-local"
+            name="startsAt"
+            required
+            defaultValue={showing && wallTime(new Date(showing.startsAt), showing.timeZone)}
+          />
         </label>
       </div>
       <label className="plain">

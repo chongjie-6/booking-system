@@ -1,6 +1,14 @@
 // Shapes returned by GET /movies and GET /events/{id}/seats
-// format e.g. 'IMAX'; cinemaID and cinema are the site the room is in
-export type Showing = { eventID: string; startsAt: string; format: string; room: string; cinemaID: string; cinema: string }
+// format e.g. 'IMAX'; cinemaID and cinema are the site the room is in; timeZone is its clock, e.g. 'Australia/Perth'
+export type Showing = {
+  eventID: string
+  startsAt: string
+  format: string
+  room: string
+  cinemaID: string
+  cinema: string
+  timeZone: string
+}
 
 export type Movie = {
   movieID: string
@@ -39,7 +47,16 @@ export type Seat = {
   taken: boolean
 }
 
-export type Showtime = { id: string; movie: Movie; start: Date; format: string; room: string; cinemaID: string; cinema: string }
+export type Showtime = {
+  id: string
+  movie: Movie
+  start: Date
+  format: string
+  room: string
+  cinemaID: string
+  cinema: string
+  timeZone: string
+}
 
 // totalCents is what Stripe charged, which can differ from the seats' prices if a price changed during checkout.
 export type Booking = { ref: string; name: string; email: string; showtime: Showtime; seats: Seat[]; totalCents: number }
@@ -51,6 +68,8 @@ export type UserBooking = {
   eventID: string
   title: string
   startsAt: string
+  cinema: string
+  timeZone: string
   room: string
   totalCents: number // what the seats sold for
   seats: SeatPlace[]
@@ -64,19 +83,20 @@ export type AdminShowing = {
   format: string
   roomID: string
   room: string
+  timeZone: string
   booked: number
 }
 export type AdminMovie = Pick<Movie, 'movieID' | 'title' | 'genre' | 'runtimeMinutes' | 'rating' | 'synopsis' | 'featured'> & {
   tmdbID: number | null
   showings: AdminShowing[]
 }
-export type Room = { roomID: string; name: string; capacity: number }
+export type Room = { roomID: string; name: string; capacity: number; timeZone: string }
 export type Format = { formatID: string; name: string; basePriceCents: number }
 export type Surcharge = { seatType: Seat['type']; surchargeCents: number }
 
 // What a ticket needs, so it can show a booking from the API as well as a showtime being booked
 export type SeatPlace = Pick<Seat, 'row' | 'number'>
-export type TicketShowtime = Pick<Showtime, 'start' | 'room'> & { movie: Pick<Movie, 'title'> }
+export type TicketShowtime = Pick<Showtime, 'start' | 'room' | 'cinema' | 'timeZone'> & { movie: Pick<Movie, 'title'> }
 
 export const MAX_SEATS = 10
 
@@ -86,11 +106,21 @@ export function upcomingDays(count = 3): Date[] {
   return Array.from({ length: count }, (_, i) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + i))
 }
 
-const toShowtime = (movie: Movie, s: Showing): Showtime =>
-  ({ id: s.eventID, movie, start: new Date(s.startsAt), format: s.format, room: s.room, cinemaID: s.cinemaID, cinema: s.cinema })
+const toShowtime = (movie: Movie, s: Showing): Showtime => ({
+  id: s.eventID,
+  movie,
+  start: new Date(s.startsAt),
+  format: s.format,
+  room: s.room,
+  cinemaID: s.cinemaID,
+  cinema: s.cinema,
+  timeZone: s.timeZone,
+})
 
+// The film's sessions on a calendar day, which for each session is its date on its cinema's clock.
 export function showtimesFor(movie: Movie, day: Date): Showtime[] {
-  return movie.showings.map((s) => toShowtime(movie, s)).filter((s) => s.start.toDateString() === day.toDateString())
+  const key = dayKey(day)
+  return movie.showings.map((s) => toShowtime(movie, s)).filter((s) => dayKey(s.start, s.timeZone) === key)
 }
 
 // What the quick-book bar searches for, kept in the sessions page's URL. An empty list matches anything;
@@ -103,17 +133,21 @@ export const MAX_CINEMAS = 5
 // The cinemas last chosen in the quick-book bar, so it starts on them next visit.
 export const savedCinemas = () => localStorage.getItem('cinemas')?.split(',').filter(Boolean) ?? []
 
-export const timeOfDay = (d: Date): TimeOfDay => (d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening')
-// A date as YYYY-MM-DD in the browser's time zone.
-export const dayKey = (d: Date) => toLocalInput(d.toISOString()).slice(0, 10)
+export function timeOfDay(d: Date, timeZone?: string): TimeOfDay {
+  const hour = Number(wallTime(d, timeZone).slice(11, 13))
+  return hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
+}
+// A time's date as YYYY-MM-DD on a clock: a cinema's, or the browser's if timeZone is left out.
+export const dayKey = (d: Date, timeZone?: string) => wallTime(d, timeZone).slice(0, 10)
 
-// Every showing still to start that matches the search, in the movies' order then soonest first.
+// Every showing still to start that matches the search, in the movies' order then soonest first. Days and times of day
+// are on each session's cinema's clock.
 export function findSessions(movies: Movie[], q: SessionSearch, now: Date): Showtime[] {
   const any = <T>(list: T[], v: T) => !list.length || list.includes(v)
   return movies
     .flatMap((m) => m.showings.map((s) => toShowtime(m, s)))
     .filter((s) => s.start > now && any(q.cinemas, s.cinemaID) && any(q.movies, s.movie.movieID) &&
-      any(q.days, dayKey(s.start)) && any(q.times, timeOfDay(s.start)))
+      any(q.days, dayKey(s.start, s.timeZone)) && any(q.times, timeOfDay(s.start, s.timeZone)))
 }
 
 export function toParams(q: SessionSearch) {
@@ -160,7 +194,9 @@ export function splitBookings(bookings: UserBooking[], now: number) {
 export const ticketShowtime = (b: UserBooking): TicketShowtime => ({
   movie: { title: b.title },
   start: new Date(b.startsAt),
+  cinema: b.cinema,
   room: b.room,
+  timeZone: b.timeZone,
 })
 
 // Matches the backend: bookings can be cancelled and refunded up to an hour before the showing.
@@ -170,13 +206,46 @@ export const seatLabel = (s: SeatPlace) => `${s.row}${s.number}`
 export const totalCents = (seats: Pick<Seat, 'priceCents'>[]) => seats.reduce((t, s) => t + s.priceCents, 0)
 export const total = (seats: Pick<Seat, 'priceCents'>[]) => money.format(totalCents(seats) / 100)
 
-// An ISO time as a datetime-local input's value, in the browser's time zone, e.g. 2026-11-24T19:30.
-export function toLocalInput(iso: string) {
-  const d = new Date(iso)
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-}
-
 export const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' })
 export const formatRuntime = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}m`
-export const formatTime = (d: Date) => d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })
-export const formatDay = (d: Date) => d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })
+
+// Session times show on their cinema's clock wherever the viewer is, so every formatter takes a time zone (left out, the
+// browser's). Making a formatter is slow and the listings format thousands of times, so there's one per style and zone.
+const styles = {
+  time: { hour: 'numeric', minute: '2-digit' },
+  day: { weekday: 'short', day: 'numeric', month: 'short' },
+  wall: { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+} satisfies Record<string, Intl.DateTimeFormatOptions>
+const formatters = new Map<string, Intl.DateTimeFormat>()
+function formatter(style: keyof typeof styles, timeZone?: string) {
+  const key = `${style} ${timeZone}`
+  let f = formatters.get(key)
+  if (!f) formatters.set(key, (f = new Intl.DateTimeFormat('en-AU', { ...styles[style], timeZone })))
+  return f
+}
+
+export const formatTime = (d: Date, timeZone?: string) => formatter('time', timeZone).format(d)
+export const formatDay = (d: Date, timeZone?: string) => formatter('day', timeZone).format(d)
+
+// ponytail: never evicted; it holds one string per session start and zone, a few thousand at most per page load.
+const walls = new Map<string, string>()
+
+// A time's date and time on a clock, as a datetime-local input's value, e.g. 2026-11-24T19:30.
+export function wallTime(d: Date, timeZone?: string) {
+  const key = `${timeZone} ${d.getTime()}`
+  let wall = walls.get(key)
+  if (wall === undefined) {
+    const p = Object.fromEntries(formatter('wall', timeZone).formatToParts(d).map((x) => [x.type, x.value]))
+    walls.set(key, (wall = `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`))
+  }
+  return wall
+}
+
+// The instant a wall-clock time (a datetime-local value) names on a zone's clock. Guesses the zone's offset, then
+// corrects it once, which is exact except in the hour that daylight saving skips.
+export function fromWallTime(local: string, timeZone: string) {
+  const asUTC = Date.parse(`${local}Z`)
+  const offset = (t: number) => Date.parse(`${wallTime(new Date(t), timeZone)}Z`) - t
+  return new Date(asUTC - offset(asUTC - offset(asUTC)))
+}
+

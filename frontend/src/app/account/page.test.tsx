@@ -15,6 +15,8 @@ const booking = (ref: string, inMinutes: number) => ({
   eventID: "e",
   title: `Film ${ref}`,
   startsAt: new Date(Date.now() + inMinutes * 60_000).toISOString(),
+  cinema: "Mildura",
+  timeZone: "Australia/Melbourne",
   room: "Screen 1",
   totalCents: 1500,
   seats: [{ row: "A", number: 1 }],

@@ -86,8 +86,8 @@ func TestPayAndCancel(t *testing.T) {
 	alice := one(`INSERT INTO users (first_name, last_name, email) VALUES ('A', 'A', 'alice@pay.test') RETURNING user_id`)
 	bob := one(`INSERT INTO users (first_name, last_name, email) VALUES ('B', 'B', 'bob@pay.test') RETURNING user_id`)
 	movie := one(`INSERT INTO movies (title, genre, runtime_minutes, rating) VALUES ('Pay test', 'Drama', 90, 'M') RETURNING movie_id`)
-	room := one(`WITH c AS (INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng)
-		VALUES ('Pay test', '1 Test St', 'Melbourne', 'VIC', 'AU', '3000', -37.81, 144.96) RETURNING cinema_id)
+	room := one(`WITH c AS (INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng, time_zone)
+		VALUES ('Pay test', '1 Test St', 'Melbourne', 'VIC', 'AU', '3000', -37.81, 144.96, 'Australia/Melbourne') RETURNING cinema_id)
  INSERT INTO rooms (cinema_id, name, capacity) SELECT cinema_id, 'Pay test screen', 3 FROM c RETURNING room_id`)
 	format := one(`INSERT INTO event_formats (name, base_price_cents) VALUES ('Pay test', 1500) RETURNING format_id`)
 	t.Cleanup(func() {

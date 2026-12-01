@@ -167,22 +167,23 @@ func dbLockBooking(ctx context.Context, tx pgx.Tx, bookingID, userID string, cut
 	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[lockedBooking])
 }
 
-// dbListUserBookings fetches the user's bookings, latest showing first, each with its film, screen, total paid and seats.
-// Ref is worked out as in refOf. Takes a context, querier, user ID and a ref to fetch just that booking ("" for all);
-// returns the bookings or the database error.
+// dbListUserBookings fetches the user's bookings, latest showing first, each with its film, cinema, screen, total paid
+// and seats. Ref is worked out as in refOf. Takes a context, querier, user ID and a ref to fetch just that booking ("" for
+// all); returns the bookings or the database error.
 func dbListUserBookings(ctx context.Context, q db.Querier, userID, ref string) ([]UserBooking, error) {
 	rows, _ := q.Query(ctx, `
 	SELECT b.booking_id, upper(right(b.booking_id::text, 8)) AS ref, e.event_id, m.title, e.starts_at,
-	r.name AS room, sum(bs.price_cents) AS total_cents,
+	c.name AS cinema, c.time_zone, r.name AS room, sum(bs.price_cents) AS total_cents,
 	json_agg(json_build_object('row', s.row_label, 'number', s.seat_number) ORDER BY s.row_label, s.seat_number) AS seats
 	FROM bookings b
 	JOIN events e ON e.event_id = b.event_id
 	JOIN movies m ON m.movie_id = e.movie_id
 	JOIN rooms r ON r.room_id = e.room_id
+	JOIN cinemas c ON c.cinema_id = r.cinema_id
 	JOIN booking_seats bs ON bs.booking_id = b.booking_id
 	JOIN seats s ON s.seat_id = bs.seat_id
 	WHERE b.user_id = @user_id AND (@ref = '' OR upper(right(b.booking_id::text, 8)) = @ref)
-	GROUP BY b.booking_id, e.event_id, m.movie_id, r.room_id
+	GROUP BY b.booking_id, e.event_id, m.movie_id, c.cinema_id, r.room_id
 	ORDER BY e.starts_at DESC, b.booking_id DESC
 	`, pgx.NamedArgs{"user_id": userID, "ref": ref})
 	return pgx.CollectRows(rows, pgx.RowToStructByName[UserBooking])

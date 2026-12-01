@@ -14,7 +14,7 @@ const movieQuery = `
 	COALESCE(m.trailer_key, '') AS trailer_key,
 	json_agg(json_build_object(
 		'eventID', e.event_id, 'startsAt', e.starts_at, 'format', f.name, 'room', r.name,
-		'cinemaID', c.cinema_id, 'cinema', c.name
+		'cinemaID', c.cinema_id, 'cinema', c.name, 'timeZone', c.time_zone
 	) ORDER BY e.starts_at) AS showings
 	FROM movies m
 	JOIN events e USING (movie_id)

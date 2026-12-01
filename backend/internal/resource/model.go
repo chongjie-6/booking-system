@@ -18,7 +18,8 @@ type Movie struct {
 }
 
 // Showing is one screening of a movie (an events row). Format is e.g. "IMAX"; Room is the room's name, e.g. "Screen 1";
-// CinemaID and Cinema are the site the room is in, for searching sessions by cinema.
+// CinemaID and Cinema are the site the room is in, for searching sessions by cinema; TimeZone is the clock its time is
+// shown on, e.g. "Australia/Perth".
 type Showing struct {
 	EventID  string    `json:"eventID"`
 	StartsAt time.Time `json:"startsAt"`
@@ -26,6 +27,7 @@ type Showing struct {
 	Room     string    `json:"room"`
 	CinemaID string    `json:"cinemaID"`
 	Cinema   string    `json:"cinema"`
+	TimeZone string    `json:"timeZone"`
 }
 
 // Cinema is one site, e.g. "Melbourne Central", with its street address and WGS84 position, for sorting by distance.

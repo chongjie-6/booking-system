@@ -19,10 +19,12 @@ export function Ticket({
         <dl>
           <dt>When</dt>
           <dd>
-            {formatDay(showtime.start)}, {formatTime(showtime.start)}
+            {formatDay(showtime.start, showtime.timeZone)}, {formatTime(showtime.start, showtime.timeZone)}
           </dd>
           <dt>Where</dt>
-          <dd>{showtime.room}</dd>
+          <dd>
+            {showtime.cinema} · {showtime.room}
+          </dd>
           <dt>Seats</dt>
           <dd>{seats.map(seatLabel).join(", ")}</dd>
           <dt>Total</dt>

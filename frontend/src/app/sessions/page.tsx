@@ -53,7 +53,7 @@ export default function Sessions({
             for (const s of found
               .filter((s) => s.movie === movie)
               .sort((a, b) => a.cinema.localeCompare(b.cinema))) {
-              const day = dayKey(s.start) === today ? "Today" : formatDay(s.start);
+              const day = dayKey(s.start, s.timeZone) === today ? "Today" : formatDay(s.start, s.timeZone);
               const key = `${s.cinema} · ${day}`;
               groups.set(key, [...(groups.get(key) ?? []), s]);
             }
@@ -81,9 +81,9 @@ export default function Sessions({
                             key={s.id}
                             to={`/sessions/${s.id}`}
                             state={{ pushed: true }}
-                            aria-label={`${movie.title} at ${s.cinema}, ${formatTime(s.start)}, ${s.format}`}
+                            aria-label={`${movie.title} at ${s.cinema}, ${formatTime(s.start, s.timeZone)}, ${s.format}`}
                           >
-                            {formatTime(s.start)}
+                            {formatTime(s.start, s.timeZone)}
                             {s.format !== "Standard" && <small> {s.format}</small>}
                           </Link>
                         ))}

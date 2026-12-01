@@ -115,6 +115,8 @@ docker compose exec postgres psql -U booking -d booking -c "UPDATE users SET use
 
 Screens and their seats are still set up with SQL, as in `backend/seed.sql`. A showing can't start while its screen is showing another film, and once a showing has sold seats it can't be changed or deleted.
 
+**Times are on each cinema's clock.** Showings are stored as instants, and every cinema has an IANA `time_zone`. The site shows each session's time on its cinema's clock wherever the viewer is, emails do the same, and staff enter showing times in the cinema's local time.
+
 ### IP country database
 
 Login alerts fire when a user logs in from a new browser, or from an IP that's on a new network and in a new country for them. The country data comes from the free [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite) database, which is gitignored. Download it (Git Bash), and again each month for updates:

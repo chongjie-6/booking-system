@@ -164,7 +164,7 @@ export function Carousel({
                 <span>{formatRuntime(movie.runtimeMinutes)}</span>
                 {soon && (
                   <span>
-                    From {formatDay(new Date(movie.showings[0].startsAt))}
+                    From {formatDay(new Date(movie.showings[0].startsAt), movie.showings[0].timeZone)}
                   </span>
                 )}
               </p>

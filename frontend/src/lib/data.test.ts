@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   canCancel,
+  dayKey,
   distanceKm,
   formatKm,
+  formatTime,
   findSessions,
   findShowtime,
   fromParams,
+  fromWallTime,
   seatLabel,
   showtimesFor,
   slug,
   splitBookings,
-  toLocalInput,
   toParams,
   total,
+  wallTime,
   type Movie,
   type UserBooking,
 } from "./data";
@@ -37,6 +40,8 @@ const booking = (ref: string, startsAt: string): UserBooking => ({
   eventID: "e",
   title: "Film",
   startsAt,
+  cinema: "Mildura",
+  timeZone: "Australia/Melbourne",
   room: "Screen 1",
   totalCents: 1500,
   seats: [{ row: "C", number: 4 }],
@@ -62,14 +67,15 @@ describe("data", () => {
     expect(fromApi[0].ref).toBe("LATER"); // the API's list isn't reordered in place
   });
 
-  it("finds sessions by cinema, film, day and time of day", () => {
+  it("finds sessions by cinema, film, and day and time of day on the cinema's clock", () => {
+    // Perth is UTC+8 all year, so these are 8:00, 10:00 and 19:00 on 1 June, and 13:00 on 2 June, there.
     const at = (eventID: string, startsAt: string, cinemaID: string) =>
-      ({ eventID, startsAt, format: "Standard", room: "Screen 1", cinemaID, cinema: cinemaID });
+      ({ eventID, startsAt, format: "Standard", room: "Screen 1", cinemaID, cinema: cinemaID, timeZone: "Australia/Perth" });
     const films = [
-      movie([at("past", "2026-06-01T08:00:00", "c1"), at("am", "2026-06-01T10:00:00", "c1"), at("pm", "2026-06-01T19:00:00", "c2")]),
-      { ...movie([at("next", "2026-06-02T13:00:00", "c1")]), movieID: "m2" },
+      movie([at("past", "2026-06-01T00:00:00Z", "c1"), at("am", "2026-06-01T02:00:00Z", "c1"), at("pm", "2026-06-01T11:00:00Z", "c2")]),
+      { ...movie([at("next", "2026-06-02T05:00:00Z", "c1")]), movieID: "m2" },
     ];
-    const now = new Date("2026-06-01T09:00:00");
+    const now = new Date("2026-06-01T01:00:00Z");
     const ids = (q: Partial<Parameters<typeof findSessions>[1]>) =>
       findSessions(films, { cinemas: [], movies: [], days: [], times: [], ...q }, now).map((s) => s.id);
     expect(ids({})).toEqual(["am", "pm", "next"]);
@@ -97,10 +103,10 @@ describe("data", () => {
   });
 
   it("finds showtimes by event and by day", () => {
-    const m = movie([
-      { eventID: "a", startsAt: "2026-06-01T09:00:00", format: "IMAX", room: "Screen 1", cinemaID: "c1", cinema: "Mildura" },
-      { eventID: "b", startsAt: "2026-06-02T09:00:00", format: "IMAX", room: "Screen 2", cinemaID: "c1", cinema: "Mildura" },
-    ]);
+    // 21:30 on 1 June in Perth, though already 2 June on Sydney's and UTC+10's clocks; and 10:00 on 2 June in Perth.
+    const at = (eventID: string, startsAt: string, room: string) =>
+      ({ eventID, startsAt, format: "IMAX", room, cinemaID: "c1", cinema: "Perth", timeZone: "Australia/Perth" });
+    const m = movie([at("a", "2026-06-01T13:30:00Z", "Screen 1"), at("b", "2026-06-02T02:00:00Z", "Screen 2")]);
     expect(findShowtime([m], "b")?.room).toBe("Screen 2");
     expect(findShowtime([m], "missing")).toBeUndefined();
     expect(showtimesFor(m, new Date(2026, 5, 1)).map((s) => s.id)).toEqual(["a"]);
@@ -113,10 +119,20 @@ describe("data", () => {
     expect(canCancel({ startsAt: "2026-05-31T13:00:00Z" }, now)).toBe(false);
   });
 
-  it("round-trips a time through a datetime-local value", () => {
-    const iso = new Date(2026, 10, 24, 19, 30).toISOString();
-    expect(toLocalInput(iso)).toBe("2026-11-24T19:30");
-    expect(new Date(toLocalInput(iso)).toISOString()).toBe(iso);
+  it("reads and writes times on a cinema's clock", () => {
+    const t = new Date("2026-12-05T11:30:00Z");
+    expect(wallTime(t, "Australia/Perth")).toBe("2026-12-05T19:30");
+    expect(wallTime(t, "Australia/Sydney")).toBe("2026-12-05T22:30"); // daylight saving: UTC+11
+    expect(formatTime(t, "Australia/Perth")).toMatch(/^7:30\spm$/i);
+    expect(fromWallTime("2026-12-05T19:30", "Australia/Perth").toISOString()).toBe(t.toISOString());
+    expect(fromWallTime("2026-12-05T22:30", "Australia/Sydney").toISOString()).toBe(t.toISOString());
+    expect(fromWallTime("2026-07-05T19:30", "Australia/Sydney").toISOString()).toBe("2026-07-05T09:30:00.000Z"); // UTC+10
+    // 2:30 comes twice as daylight saving ends; either is a fair reading, and it gives the second.
+    expect(fromWallTime("2026-04-05T02:30", "Australia/Sydney").toISOString()).toBe("2026-04-04T16:30:00.000Z");
+    expect(dayKey(new Date("2026-12-05T14:30:00Z"), "Australia/Sydney")).toBe("2026-12-06"); // after midnight in Sydney
+    expect(dayKey(new Date("2026-12-05T14:30:00Z"), "Australia/Perth")).toBe("2026-12-05"); // but not yet in Perth
+    const local = new Date(2026, 10, 24, 19, 30);
+    expect(fromWallTime(wallTime(local), Intl.DateTimeFormat().resolvedOptions().timeZone).getTime()).toBe(local.getTime());
   });
 
   it("formats seats and totals", () => {

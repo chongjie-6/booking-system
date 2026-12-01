@@ -15,7 +15,7 @@ func dbListMovies(ctx context.Context, q db.Querier) ([]Movie, error) {
 	SELECT m.movie_id, m.title, m.genre, m.runtime_minutes, m.rating, m.synopsis, m.tmdb_id, m.featured,
 	COALESCE(json_agg(json_build_object(
 		'eventID', e.event_id, 'startsAt', e.starts_at, 'formatID', e.format_id, 'format', f.name,
-		'roomID', e.room_id, 'room', c.name || ' · ' || r.name,
+		'roomID', e.room_id, 'room', c.name || ' · ' || r.name, 'timeZone', c.time_zone,
 		'booked', (SELECT count(*) FROM booking_seats bs WHERE bs.event_id = e.event_id)
 	) ORDER BY e.starts_at) FILTER (WHERE e.event_id IS NOT NULL), '[]') AS showings
 	FROM movies m
@@ -29,10 +29,12 @@ func dbListMovies(ctx context.Context, q db.Querier) ([]Movie, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Movie])
 }
 
-// dbListRooms fetches every screen, named with its cinema, by cinema then name. Takes a context and querier; returns the rooms or the database error.
+// dbListRooms fetches every screen, named with its cinema, by cinema then name, with the cinema's time zone. Takes a
+// context and querier; returns the rooms or the database error.
 func dbListRooms(ctx context.Context, q db.Querier) ([]Room, error) {
 	rows, _ := q.Query(ctx, `
-	SELECT r.room_id, c.name || ' · ' || r.name AS name, r.capacity FROM rooms r JOIN cinemas c USING (cinema_id) ORDER BY c.name, r.name
+	SELECT r.room_id, c.name || ' · ' || r.name AS name, r.capacity, c.time_zone
+	FROM rooms r JOIN cinemas c USING (cinema_id) ORDER BY c.name, r.name
 	`)
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Room])
 }

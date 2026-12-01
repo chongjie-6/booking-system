@@ -97,10 +97,12 @@ export default function SeatPicker({
             <h1 tabIndex={-1}>{showtime.movie.title}</h1>
             <p className="meta">
               <span>
-                {formatDay(showtime.start)}, {formatTime(showtime.start)}
+                {formatDay(showtime.start, showtime.timeZone)}, {formatTime(showtime.start, showtime.timeZone)}
               </span>
               <span>{formatRuntime(showtime.movie.runtimeMinutes)}</span>
-              <span>{showtime.room}</span>
+              <span>
+                {showtime.cinema} · {showtime.room}
+              </span>
               <span>{showtime.format}</span>
             </p>
           </div>

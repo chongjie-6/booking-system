@@ -1,0 +1,1 @@
+ALTER TABLE cinemas DROP COLUMN IF EXISTS time_zone;

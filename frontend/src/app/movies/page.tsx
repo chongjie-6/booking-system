@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import {
   backdropURL,
+  dayKey,
   formatDay,
   formatRuntime,
   formatTime,
@@ -33,14 +34,16 @@ export default function Films({
       soon &&
       [...movies, ...soon].filter((m) => slug(m.title) === movieSlug)
     : movies;
-  // A coming-soon film's days are the ones it has showings on; anything else gets today and the next two.
+  // A coming-soon film's days are the ones it has showings on, on each cinema's clock; anything else gets today and the next two.
   const opening = !!shown?.[0] && !movies?.includes(shown[0]);
   const days = opening
     ? [
         ...new Set(
-          shown![0].showings.map((s) => new Date(s.startsAt).toDateString()),
+          shown![0].showings.map((s) => dayKey(new Date(s.startsAt), s.timeZone)),
         ),
-      ].map((d) => new Date(d))
+      ]
+        .sort()
+        .map((key) => new Date(`${key}T00:00`))
     : upcomingDays();
   // The day lives in the URL (?day=1), so refresh, Back and shared links keep it.
   const [params, setParams] = useSearchParams();
@@ -237,9 +240,9 @@ export default function Films({
                             to={`/sessions/${s.id}`}
                             state={{ pushed: true }}
                             data-format={s.format}
-                            aria-label={`${movie.title} at ${name}, ${formatTime(s.start)}, ${s.format}`}
+                            aria-label={`${movie.title} at ${name}, ${formatTime(s.start, s.timeZone)}, ${s.format}`}
                           >
-                            <b>{formatTime(s.start)}</b>
+                            <b>{formatTime(s.start, s.timeZone)}</b>
                             <small>{s.format}</small>
                           </Link>
                         ))}

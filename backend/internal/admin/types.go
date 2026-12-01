@@ -51,6 +51,7 @@ type Movie struct {
 }
 
 // Showing is an upcoming showing. Booked is how many seats are sold; a showing with any can't be changed.
+// TimeZone is its cinema's, which its time is shown and edited on.
 type Showing struct {
 	EventID  string    `json:"eventID"`
 	StartsAt time.Time `json:"startsAt"`
@@ -58,6 +59,7 @@ type Showing struct {
 	Format   string    `json:"format"`
 	RoomID   string    `json:"roomID"`
 	Room     string    `json:"room"`
+	TimeZone string    `json:"timeZone"`
 	Booked   int       `json:"booked"`
 }
 
@@ -74,9 +76,10 @@ type Surcharge struct {
 	SurchargeCents int    `db:"surcharge_cents" json:"surchargeCents"`
 }
 
-// Room is a screen showings can be put in.
+// Room is a screen showings can be put in. TimeZone is its cinema's, which showings there are scheduled on.
 type Room struct {
 	RoomID   string `db:"room_id" json:"roomID"`
 	Name     string `db:"name" json:"name"`
 	Capacity int    `db:"capacity" json:"capacity"`
+	TimeZone string `db:"time_zone" json:"timeZone"`
 }

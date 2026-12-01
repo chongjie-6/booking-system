@@ -1,5 +1,5 @@
 -- Dev data: 15 films (details, posters and trailers from TMDB, copied in at the end), 6 screens of 8 rows x 14 seats,
--- two weeks of showings from today (Sydney time), and a few upcoming bookings for each existing user. Four films open
+-- two weeks of showings from today (each cinema's local time), and a few upcoming bookings for each existing user. Four films open
 -- 5 to 11 days out, so the home page has some coming soon. Then a bulk load at a realistic size (see the end).
 -- Wipes all movies, cinemas, rooms, showings and bookings first (users are kept, bar the bulk ones), so re-run it to move
 -- the showings forward.
@@ -11,9 +11,9 @@ TRUNCATE movies, cinemas CASCADE; -- also empties rooms, events, seats, bookings
 DELETE FROM users WHERE email LIKE '%@seed.example'; -- last run's bulk users (see the end), and their tokens
 
 -- A city site that charges more and a country one that doesn't. Screen names stay unique so showings below can find them.
-INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng) VALUES
-    ('Melbourne Central', 400, '211 La Trobe Street', 'Melbourne', 'VIC', 'AU', '3000', -37.8102, 144.9628),
-    ('Mildura', 0, '18 Langtree Avenue', 'Mildura', 'VIC', 'AU', '3500', -34.1855, 142.1610);
+INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone) VALUES
+    ('Melbourne Central', 400, '211 La Trobe Street', 'Melbourne', 'VIC', 'AU', '3000', -37.8102, 144.9628, 'Australia/Melbourne'),
+    ('Mildura', 0, '18 Langtree Avenue', 'Mildura', 'VIC', 'AU', '3500', -34.1855, 142.1610, 'Australia/Melbourne');
 INSERT INTO rooms (cinema_id, name, capacity)
 SELECT c.cinema_id, r.name, 112
 FROM (VALUES ('Melbourne Central', 'Screen 1'), ('Melbourne Central', 'Screen 2'), ('Melbourne Central', 'Screen 3'),
@@ -22,8 +22,11 @@ JOIN cinemas c ON c.name = r.cinema;
 
 -- Bulk sites for load: 25 more cinemas of 6 screens each. Their screens are named '<cinema> 1' to '<cinema> 6' so they
 -- never clash with the 'Screen n' names the hand-picked showings below look up.
-INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng)
-SELECT city, (abs(hashtext(city)) % 4) * 100, (10 + abs(hashtext(city)) % 300) || ' Main Street', city, state, 'AU', pc, lat, lng
+INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone)
+SELECT city, (abs(hashtext(city)) % 4) * 100, (10 + abs(hashtext(city)) % 300) || ' Main Street', city, state, 'AU', pc, lat, lng,
+    CASE state WHEN 'NSW' THEN 'Australia/Sydney' WHEN 'ACT' THEN 'Australia/Sydney' WHEN 'VIC' THEN 'Australia/Melbourne'
+        WHEN 'QLD' THEN 'Australia/Brisbane' WHEN 'SA' THEN 'Australia/Adelaide' WHEN 'WA' THEN 'Australia/Perth'
+        WHEN 'TAS' THEN 'Australia/Hobart' WHEN 'NT' THEN 'Australia/Darwin' END
 FROM (VALUES
     ('Sydney', 'NSW', '2000', -33.8688, 151.2093), ('Parramatta', 'NSW', '2150', -33.8150, 151.0011),
     ('Newcastle', 'NSW', '2300', -32.9283, 151.7817), ('Wollongong', 'NSW', '2500', -34.4278, 150.8931),
@@ -54,10 +57,10 @@ generate_series(0, 6) AS d;
 
 -- Both close on Christmas Day; the city site stays open late six days out.
 INSERT INTO cinema_hour_exceptions (cinema_id, day, opens, closes, note)
-SELECT cinema_id, make_date(extract(year FROM now() AT TIME ZONE 'Australia/Sydney')::int, 12, 25), NULL::time, NULL::time, 'Christmas Day'
+SELECT cinema_id, make_date(extract(year FROM now() AT TIME ZONE time_zone)::int, 12, 25), NULL::time, NULL::time, 'Christmas Day'
 FROM cinemas
 UNION ALL
-SELECT cinema_id, (now() AT TIME ZONE 'Australia/Sydney')::date + 6, '10:30', '02:00', 'Late-night marathon'
+SELECT cinema_id, (now() AT TIME ZONE time_zone)::date + 6, '10:30', '02:00', 'Late-night marathon'
 FROM cinemas WHERE name = 'Melbourne Central';
 
 INSERT INTO seats (room_id, row_label, seat_number, seat_type)
@@ -124,10 +127,11 @@ WITH m (title, tmdb_id, genre, runtime, rating, synopsis, room, times, opens) AS
 )
 INSERT INTO events (movie_id, room_id, format_id, starts_at)
 SELECT movie.movie_id, r.room_id, (SELECT format_id FROM event_formats WHERE name = 'Standard'),
-    ((now() AT TIME ZONE 'Australia/Sydney')::date + d + t::time) AT TIME ZONE 'Australia/Sydney'
+    ((now() AT TIME ZONE c.time_zone)::date + d + t::time) AT TIME ZONE c.time_zone
 FROM m
 JOIN movie USING (title)
-JOIN rooms r ON r.name = m.room,
+JOIN rooms r ON r.name = m.room
+JOIN cinemas c ON c.cinema_id = r.cinema_id,
 generate_series(m.opens, 13) AS d,
 unnest(m.times) AS t;
 
@@ -158,7 +162,9 @@ WITH u AS (
     CROSS JOIN pick
     JOIN movies mv ON mv.title = pick.title
     JOIN events e ON e.movie_id = mv.movie_id
-        AND e.starts_at = ((now() AT TIME ZONE 'Australia/Sydney')::date + pick.d + pick.t::time) AT TIME ZONE 'Australia/Sydney'
+    JOIN rooms r ON r.room_id = e.room_id
+    JOIN cinemas c ON c.cinema_id = r.cinema_id
+        AND e.starts_at = ((now() AT TIME ZONE c.time_zone)::date + pick.d + pick.t::time) AT TIME ZONE c.time_zone
     WHERE u.n <= 7
     RETURNING booking_id, event_id, user_id
 )
@@ -2231,7 +2237,7 @@ SELECT l.movie_id, x.room_id, f.format_id, x.starts_at
 FROM (
     SELECT r.room_id, r.cinema_id, d / 7 AS w, 1 + floor(random() * 18)::int AS i,
         CASE WHEN random() < 0.86 THEN 'Standard' ELSE (ARRAY['3D', 'IMAX', '4D'])[1 + floor(random() * 3)::int] END AS format,
-        ((now() AT TIME ZONE 'Australia/Sydney')::date + d + t) AT TIME ZONE 'Australia/Sydney' AS starts_at
+        ((now() AT TIME ZONE c.time_zone)::date + d + t) AT TIME ZONE c.time_zone AS starts_at
     FROM rooms r
     JOIN cinemas c USING (cinema_id),
     generate_series(0, 13) AS d,
