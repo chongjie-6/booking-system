@@ -34,7 +34,7 @@ export default function Films({
       soon &&
       [...movies, ...soon].filter((m) => slug(m.title) === movieSlug)
     : movies;
-  // A coming-soon film's days are the ones it has showings on, on each cinema's clock; anything else gets today and the next two.
+  // A coming-soon film's days are the ones it has showings on, on each cinema's clock; anything else gets the next week.
   const opening = !!shown?.[0] && !movies?.includes(shown[0]);
   const days = opening
     ? [

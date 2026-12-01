@@ -23,19 +23,20 @@ const movieQuery = `
 	JOIN cinemas c ON c.cinema_id = r.cinema_id
 	`
 
-// dbListMovies fetches every movie that has a showing in the next 3 days, with those showings. Three days covers the
-// frontend's today, tomorrow and the day after in any time zone. Takes a context; returns the movies (featured first,
-// then by title) or the database error.
+// dbListMovies fetches every movie that's now showing (it has a showing in the next 3 days), with its showings for the
+// next 8 days: the frontend books a week ahead, and the extra day covers a cinema whose clock is behind the viewer's.
+// Takes a context; returns the movies (featured first, then by title) or the database error.
 func dbListMovies(ctx context.Context) ([]Movie, error) {
 	rows, _ := db.Pool.Query(ctx, movieQuery+`
-	WHERE e.starts_at > now() AND e.starts_at < now() + interval '3 days'
+	WHERE e.starts_at > now() AND e.starts_at < now() + interval '8 days'
 	GROUP BY m.movie_id
+	HAVING min(e.starts_at) < now() + interval '3 days'
 	ORDER BY m.featured DESC, m.title
 	`)
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Movie])
 }
 
-// dbComingSoon fetches the movies with showings, none of them in dbListMovies's 3 days, so the first one is the opening.
+// dbComingSoon fetches the movies with showings, none of them in the next 3 days, so the first one is the opening.
 // Takes a context; returns the movies (soonest opening first) with all their showings, or the database error.
 func dbComingSoon(ctx context.Context) ([]Movie, error) {
 	rows, _ := db.Pool.Query(ctx, movieQuery+`

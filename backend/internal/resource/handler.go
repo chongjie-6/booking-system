@@ -9,7 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// ListMovies returns the movies showing in the next 3 days with their showings. Takes the request; responds 200 with the movies, or 500.
+// ListMovies returns the movies showing in the next 3 days with their showings for the next week. Takes the request;
+// responds 200 with the movies, or 500.
 func ListMovies(w http.ResponseWriter, r *http.Request) {
 	movies, err := dbListMovies(r.Context())
 	if err != nil {

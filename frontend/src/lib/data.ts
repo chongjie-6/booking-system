@@ -100,7 +100,9 @@ export type TicketShowtime = Pick<Showtime, 'start' | 'room' | 'cinema' | 'timeZ
 
 export const MAX_SEATS = 10
 
-export function upcomingDays(count = 3): Date[] {
+// The browser's today and the days after, as local midnights: the calendar days sessions are listed under. A week, as
+// far ahead as GET /movies has sessions for films that are showing now.
+export function upcomingDays(count = 7): Date[] {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   return Array.from({ length: count }, (_, i) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + i))
