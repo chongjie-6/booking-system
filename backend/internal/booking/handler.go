@@ -173,7 +173,8 @@ func Get(w http.ResponseWriter, r *http.Request) {
 // before the showing. Takes the request with the booking ID in the path; responds 200, or 404 not theirs,
 // 409 too close to the showing, 502 the refund failed (the booking is kept), 500.
 func Cancel(w http.ResponseWriter, r *http.Request) {
-	if err := cancel(r.Context(), r.PathValue("id"), middleware.User(r).UserID); err != nil {
+	// Not cut short if the user leaves: once Stripe has refunded, the booking must still be deleted.
+	if err := cancel(context.WithoutCancel(r.Context()), r.PathValue("id"), middleware.User(r).UserID); err != nil {
 		response.Error(w, err)
 		return
 	}
