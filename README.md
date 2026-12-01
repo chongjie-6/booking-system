@@ -136,7 +136,7 @@ Stop the server before replacing the file, and start it again afterwards. Set `G
 
 **Bookings can be cancelled up to an hour before the showing, for a full refund.** `DELETE /bookings/{id}` locks the booking, refunds it at Stripe, then deletes it, which frees its seats; if the refund fails, the booking stays.
 
-**Login and reset emails have their own rate limit.** On top of the app-wide limit, `POST /auth/login` and `POST /auth/password/forgot` allow 5 tries per IP, refilled one a minute. **Reset tokens are made when the email is sent**, in the notification consumer, so the raw token never sits in the outbox or Kafka. A link works once, for an hour, and using it signs out every session.
+**Login, sign-up and reset emails have their own rate limit.** On top of the app-wide limit, `POST /auth/login`, `POST /auth/register` and `POST /auth/password/forgot` allow 5 tries per IP, refilled one a minute. Sign-up says when an email already has an account, so the limit is what keeps that from being used to list accounts. **Reset tokens are made when the email is sent**, in the notification consumer, so the raw token never sits in the outbox or Kafka. A link works once, for an hour, and using it signs out every session.
 
 ## Frontend
 
