@@ -29,6 +29,9 @@ func Connect() {
 	client, from = resend.NewClient(key), f
 }
 
+// Enabled reports whether Connect set up a client, i.e. whether Send can send.
+func Enabled() bool { return client != nil }
+
 // Send emails an HTML body to one address. Call Connect first.
 // Takes a context (its deadline cancels the request), the recipient, a subject and the HTML body, already escaped
 // (render it with html/template); returns ErrNotConfigured if there's no client, otherwise the Resend error, if any.

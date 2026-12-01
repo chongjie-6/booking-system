@@ -32,7 +32,7 @@ Settings come from environment variables, or from `backend/.env` (gitignored), w
 | `TRUST_PROXY` | no | `true` to take the client IP (for rate limits and login alerts) from `X-Real-IP`. Set it only when every request comes through a proxy that overwrites that header, like the frontend image's nginx; otherwise clients could forge it |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | for booking | Stripe API keys (`sk_test_...`, `pk_test_...`). Without them checkout says payments aren't available. See [Payments](#payments) |
 | `STRIPE_WEBHOOK_SECRET` | for booking | Signing secret (`whsec_...`) of the webhook that sends `payment_intent.succeeded` to `/payments/webhook` |
-| `RESEND_API_KEY`, `EMAIL_FROM` | no | [Resend](https://resend.com) key and sender for login alerts and password reset emails; without them no emails are sent |
+| `RESEND_API_KEY`, `EMAIL_FROM` | no | [Resend](https://resend.com) key and sender for tickets, login alerts, password resets and other account emails; without them no emails are sent, and the events that would have sent them are dropped |
 
 `docker-compose.yml` runs Postgres 18, Redis, Kafka and Kafka Connect (Debezium) locally; its header lists the matching settings. If you already run one of them, start only the others, e.g. `docker compose up -d redis kafka connect connect-init`.
 

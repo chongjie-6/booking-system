@@ -1,6 +1,7 @@
 package notification
 
 import (
+	"booking-system/pkg/email"
 	"booking-system/pkg/mq"
 	"context"
 )
@@ -8,9 +9,17 @@ import (
 // Consume sends the notification for each event on the notifications topic until ctx is cancelled.
 // Run it in its own goroutine and wait for it before exiting. Takes the shutdown context; returns nothing.
 func Consume(ctx context.Context) {
-	mq.Consume(ctx, "notification", mq.NotificationsTopic, map[string]mq.Handler{
+	handlers := map[string]mq.Handler{
 		suspiciousActivity: sendSuspiciousActivityEmail,
 		passwordReset:      sendPasswordResetEmail,
 		bookingConfirmed:   sendBookingConfirmedEmail,
-	})
+	}
+	// Without email there's nothing to send, so events are dropped rather than retried into the dead-letter topic, and no
+	// reset tokens are made for links that never go out. They're still read, so they don't all go out once email is set up.
+	if !email.Enabled() {
+		for t := range handlers {
+			handlers[t] = func(context.Context, []byte) error { return nil }
+		}
+	}
+	mq.Consume(ctx, "notification", mq.NotificationsTopic, handlers)
 }
