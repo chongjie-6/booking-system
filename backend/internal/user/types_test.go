@@ -17,9 +17,6 @@ func TestPatchUserRequestValidation(t *testing.T) {
 		{`{"firstName": "Ada"}`, true},
 		{`{"firstName": ""}`, false},
 		{`{"lastName": ""}`, false},
-		{`{"email": ""}`, false},
-		{`{"email": "not-an-email"}`, false},
-		{`{"email": "ada@example.com"}`, true},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest("PATCH", "/user", strings.NewReader(c.body))

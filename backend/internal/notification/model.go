@@ -8,5 +8,6 @@ type event struct {
 	UserAgent string  `json:"userAgent"`
 	BookingID string  `json:"bookingID"`
 	Ref       string  `json:"ref"`
+	Email     string  `json:"email,omitempty"`  // emailChanged: the old address, which the notice goes to
 	Ticket    *ticket `json:"ticket,omitempty"` // showingCancelled: the booking, which is deleted by the time the email goes
 }

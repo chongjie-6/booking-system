@@ -34,7 +34,7 @@ func GetUser(w http.ResponseWriter, r *http.Request) {
 }
 
 // PatchUser updates the signed-in user from a PatchUserRequest JSON body. Takes the request (with "user" set by middleware.Auth);
-// responds 200 with the updated user, or 400 bad body, 404 no user, 409 email taken, 500.
+// responds 200 with the updated user, or 400 bad body, 404 no user, 500.
 func PatchUser(w http.ResponseWriter, r *http.Request) {
 	user := middleware.User(r)
 
@@ -45,10 +45,6 @@ func PatchUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	u, err := UpdateUserService(r.Context(), user.UserID, req)
-	if errors.Is(err, ErrEmailTaken) {
-		response.Error(w, response.NewError(http.StatusConflict, "Another account already uses this email."))
-		return
-	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		response.Error(w, response.ErrNotFound)
 		return

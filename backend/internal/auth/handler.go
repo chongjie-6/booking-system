@@ -144,6 +144,32 @@ func ChangePassword(w http.ResponseWriter, r *http.Request) {
 	response.Ok(w, nil, nil)
 }
 
+// ChangeEmail changes the signed-in user's email from a ChangeEmailRequest body, once their password checks out, and
+// tells the old address. Takes the request (with "user" set by middleware.Auth); responds 200 with the updated user, or
+// 400, 403 wrong password, 409 email taken, 500.
+func ChangeEmail(w http.ResponseWriter, r *http.Request) {
+	var req ChangeEmailRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	u, err := ChangeEmailService(r.Context(), middleware.User(r), req)
+	if errors.Is(err, ErrWrongPassword) {
+		response.Error(w, response.NewError(http.StatusForbidden, "Your current password is incorrect."))
+		return
+	}
+	if errors.Is(err, user.ErrEmailTaken) {
+		response.Error(w, response.NewError(http.StatusConflict, "Another account already uses this email."))
+		return
+	}
+	if err != nil {
+		log.Printf("change email: %v", err)
+		response.Error(w, response.ErrInternalServerError)
+		return
+	}
+	response.Ok(w, u, nil)
+}
+
 // ForgotPassword emails a reset link if the ForgotPasswordRequest email has an account.
 // Takes the request; responds 200 whether it does or not, so the response doesn't reveal which emails are registered, or 400/500.
 func ForgotPassword(w http.ResponseWriter, r *http.Request) {

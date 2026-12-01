@@ -24,6 +24,7 @@ const (
 	passwordReset      = "passwordReset"
 	bookingConfirmed   = "bookingConfirmed"
 	showingCancelled   = "showingCancelled"
+	emailChanged       = "emailChanged"
 )
 
 // resetTTL is how long a password reset link works, counted from when the email is sent.
@@ -68,6 +69,12 @@ func SendShowingCancelledNotification(ctx context.Context, q db.Querier, userID,
 		return err
 	}
 	return outbox.Enqueue(ctx, q, mq.NotificationsTopic, userID, event{Type: showingCancelled, UserID: userID, BookingID: bookingID, Ref: ref, Ticket: &t})
+}
+
+// SendEmailChangedNotification saves an event to tell the old address that the account's email changed. Pass the
+// transaction that changes it. Takes a context, querier, user ID and the old address; returns the insert error.
+func SendEmailChangedNotification(ctx context.Context, q db.Querier, userID, oldEmail string) error {
+	return outbox.Enqueue(ctx, q, mq.NotificationsTopic, userID, event{Type: emailChanged, UserID: userID, Email: oldEmail})
 }
 
 // ticketData is what the booking emails' templates show.
@@ -122,6 +129,25 @@ func sendShowingCancelledEmail(ctx context.Context, b []byte) error {
 		return err
 	}
 	return email.Send(ctx, u.Email, "Your session of "+e.Ticket.Title+" is cancelled", body.String())
+}
+
+// sendEmailChangedEmail tells the old address that the account now uses another, so a hijacked account doesn't go
+// unnoticed. Takes a context and the event's JSON; returns the decode, user lookup, template or send error.
+func sendEmailChangedEmail(ctx context.Context, b []byte) error {
+	var e event
+	if err := json.Unmarshal(b, &e); err != nil {
+		return err
+	}
+	u, err := user.GetUserService(ctx, e.UserID)
+	if err != nil {
+		return err
+	}
+	var body strings.Builder
+	data := struct{ FirstName, NewEmail string }{u.FirstName, u.Email}
+	if err := templates.ExecuteTemplate(&body, "email_changed.html", data); err != nil {
+		return err
+	}
+	return email.Send(ctx, e.Email, "Your email address was changed", body.String())
 }
 
 // sendPasswordResetEmail makes a reset token and emails the user a link to the frontend with it.

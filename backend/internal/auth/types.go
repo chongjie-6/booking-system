@@ -5,6 +5,11 @@ type ChangePasswordRequest struct {
 	NewPassword     string `json:"newPassword" validate:"required,min=8,max=72"`
 }
 
+type ChangeEmailRequest struct {
+	CurrentPassword string `json:"currentPassword" validate:"required"`
+	Email           string `json:"email" validate:"required,email"`
+}
+
 type LoginRequest struct {
 	Email    string `json:"email" validate:"required,email"`
 	Password string `json:"password" validate:"required,min=8,max=72"`

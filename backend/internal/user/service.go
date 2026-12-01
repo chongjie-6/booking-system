@@ -39,14 +39,8 @@ func GetUserService(ctx context.Context, userID string) (User, error) {
 	return dbGetUser(ctx, userID)
 }
 
-// UpdateUserService applies a PatchUserRequest. Passwords are changed through /auth/password instead.
-// Takes a context, user ID and request; returns the updated User, or ErrEmailTaken or pgx.ErrNoRows.
+// UpdateUserService applies a PatchUserRequest. The email and password are changed through /auth instead.
+// Takes a context, user ID and request; returns the updated User, or pgx.ErrNoRows.
 func UpdateUserService(ctx context.Context, userID string, req PatchUserRequest) (User, error) {
-	u, err := dbUpdateUser(ctx, userID, req)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_key" {
-		return User{}, ErrEmailTaken
-	}
-
-	return u, err
+	return dbUpdateUser(ctx, userID, req)
 }

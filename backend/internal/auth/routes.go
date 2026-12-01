@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Routes mounts the /auth endpoints (ping, refresh, login, logout, register, password change and reset).
+// Routes mounts the /auth endpoints (ping, refresh, login, logout, register, email and password change, password reset).
 // Takes the mux; returns nothing. Call after rdb.Connect, since the stricter limiter needs its client.
 func Routes(r *http.ServeMux) {
 	// Login, sign-up and reset emails also get 5 tries per IP, refilled one a minute: enough for typos, too slow for
@@ -24,6 +24,7 @@ func Routes(r *http.ServeMux) {
 	r.Handle("POST /auth/login", limit("login", Login))
 	r.HandleFunc("POST /auth/logout", Logout)
 	r.Handle("POST /auth/register", limit("register", Register))
+	r.HandleFunc("POST /auth/email", middleware.Auth(ChangeEmail))
 	r.HandleFunc("POST /auth/password", middleware.Auth(ChangePassword))
 	r.Handle("POST /auth/password/forgot", limit("forgot", ForgotPassword))
 	r.HandleFunc("POST /auth/password/reset", ResetPassword)

@@ -12,10 +12,12 @@ import (
 	"errors"
 	"log"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -88,21 +90,51 @@ var dummyHash = sync.OnceValue(func() string {
 	return h
 })
 
+// checkPassword fetches the user and checks their password, for changes that need it. Takes a context, user ID and
+// password; returns the user, ErrWrongPassword (also for an account with no password), or the lookup or hash error.
+func checkPassword(ctx context.Context, userID, password string) (user.User, error) {
+	u, err := user.GetUserService(ctx, userID)
+	if err != nil {
+		return u, err
+	}
+	if u.HashedPassword == nil {
+		return u, ErrWrongPassword
+	}
+	err = auth.VerifyPassword(ctx, password, *u.HashedPassword)
+	if errors.Is(err, auth.ErrPasswordMismatch) {
+		return u, ErrWrongPassword
+	}
+	return u, err
+}
+
+// ChangeEmailService checks the current password, then changes the email and queues a notice to the old address, in one
+// transaction. Without both, a stolen session could move the account, and its password resets, to another inbox
+// unnoticed. Takes a context, the signed-in user and request; returns the updated user, ErrWrongPassword,
+// user.ErrEmailTaken, or the database error.
+func ChangeEmailService(ctx context.Context, u *auth.UserInfo, req ChangeEmailRequest) (user.User, error) {
+	current, err := checkPassword(ctx, u.UserID, req.CurrentPassword)
+	if err != nil {
+		return user.User{}, err
+	}
+	var updated user.User
+	err = pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		var err error
+		if updated, err = dbSetEmail(ctx, tx, u.UserID, req.Email); err != nil || strings.EqualFold(current.Email, req.Email) {
+			return err
+		}
+		return notification.SendEmailChangedNotification(ctx, tx, u.UserID, current.Email)
+	})
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "users_email_key" {
+		return user.User{}, user.ErrEmailTaken
+	}
+	return updated, err
+}
+
 // ChangePasswordService checks the current password, saves the new one, revokes all the user's refresh tokens
 // and issues fresh tokens for this client, in one transaction. Takes the request context, signed-in user, request and client;
 // returns (tokens, nil) for setAuthCookies, ErrWrongPassword, or the error that rolled the transaction back.
 func ChangePasswordService(ctx context.Context, u *auth.UserInfo, req ChangePasswordRequest, client clientInfo) (authTokens, error) {
-	current, err := user.GetUserService(ctx, u.UserID)
-	if err != nil {
-		return authTokens{}, err
-	}
-	if current.HashedPassword == nil {
-		return authTokens{}, ErrWrongPassword
-	}
-	err = auth.VerifyPassword(ctx, req.CurrentPassword, *current.HashedPassword)
-	if errors.Is(err, auth.ErrPasswordMismatch) {
-		return authTokens{}, ErrWrongPassword
-	}
+	current, err := checkPassword(ctx, u.UserID, req.CurrentPassword)
 	if err != nil {
 		return authTokens{}, err
 	}

@@ -20,6 +20,14 @@ func dbSetPasswordAndRevokeTokens(ctx context.Context, q db.Querier, userID stri
 	return err
 }
 
+// dbSetEmail changes a user's email. Takes a context, a Pool or Tx, the user ID and email; returns the updated user, or the
+// database error (23505 on users_email_key if another account has it).
+func dbSetEmail(ctx context.Context, q db.Querier, userID, email string) (user.User, error) {
+	rows, _ := q.Query(ctx, `UPDATE users SET email = @email WHERE user_id = @user_id RETURNING *`,
+		pgx.NamedArgs{"user_id": userID, "email": email})
+	return pgx.CollectOneRow(rows, pgx.RowToStructByName[user.User])
+}
+
 // dbUseResetToken deletes an unexpired reset token, then the user's other reset tokens, so each emailed link works once
 // and a reset retires every older link. Takes a context, a Tx and the token hash; returns the user ID, or pgx.ErrNoRows
 // if the token is unknown, expired or used. The DELETE locks the row, so a concurrent reuse matches nothing.

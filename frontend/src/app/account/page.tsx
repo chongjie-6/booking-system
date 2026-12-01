@@ -27,6 +27,7 @@ export default function Account({
           <Bookings />
           <div className="settings">
             <Details key={user.userID} user={user} onUpdated={onUpdated} />
+            <Email user={user} onUpdated={onUpdated} />
             <Password />
           </div>
         </>
@@ -159,14 +160,14 @@ function BookingList({
 }
 
 function Details({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }) {
-  const { busy, error, notice, run } = useForm({ 409: "That email is already used by another account." });
+  const { busy, error, notice, run } = useForm({});
 
   return (
     <form
       className="fields"
       onSubmit={(e) =>
         run(e, async (f) => {
-          const body = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim() };
+          const body = { firstName: f.firstName.trim(), lastName: f.lastName.trim() };
           onUpdated(await api.patch<User>("/user", body));
           return "Details saved.";
         })
@@ -177,10 +178,42 @@ function Details({ user, onUpdated }: { user: User; onUpdated: (u: User) => void
         <Field label="First name" name="firstName" required pattern=".*\S.*" defaultValue={user.firstName} autoComplete="given-name" />
         <Field label="Last name" name="lastName" required pattern=".*\S.*" defaultValue={user.lastName} autoComplete="family-name" />
       </div>
-      <Field label="Email" name="email" type="email" required defaultValue={user.email} autoComplete="email" />
       <Status error={error} notice={notice} />
       <button className="primary" disabled={busy}>
         {busy ? "Saving…" : "Save details"}
+      </button>
+    </form>
+  );
+}
+
+// Changing the email needs the password, and the old address is told, so a stolen session can't quietly take the account.
+function Email({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }) {
+  const { busy, error, notice, run } = useForm({
+    403: "Your current password is wrong.",
+    409: "That email is already used by another account.",
+  });
+
+  return (
+    <form
+      className="fields"
+      onSubmit={(e) => {
+        const password = e.currentTarget.elements.namedItem("currentPassword") as HTMLInputElement;
+        run(e, async (f) => {
+          if (f.email.trim().toLowerCase() === user.email.toLowerCase()) return "That's already your email.";
+          onUpdated(await api.post<User>("/auth/email", { email: f.email.trim(), currentPassword: f.currentPassword }));
+          password.value = "";
+          return `Email changed. We've let ${user.email} know.`;
+        });
+      }}
+    >
+      <h2>Email</h2>
+      <div className="group">
+        <Field label="Email" name="email" type="email" required defaultValue={user.email} autoComplete="email" />
+        <Field label="Current password" name="currentPassword" type="password" required autoComplete="current-password" />
+      </div>
+      <Status error={error} notice={notice} />
+      <button className="primary" disabled={busy}>
+        {busy ? "Saving…" : "Change email"}
       </button>
     </form>
   );
