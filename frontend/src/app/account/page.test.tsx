@@ -33,7 +33,7 @@ it("offers cancelling only up to an hour before, and cancels after confirming", 
   const user = { userID: "u", userRole: "user", firstName: "Ada", lastName: "L", email: "ada@example.com" };
   render(
     <MemoryRouter>
-      <Account user={user} onSignedIn={() => {}} onUpdated={() => {}} />
+      <Account user={user} onSignedIn={() => {}} onUpdated={() => {}} onDeleted={() => {}} />
     </MemoryRouter>,
   );
 

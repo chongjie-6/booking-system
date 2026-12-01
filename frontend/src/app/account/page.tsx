@@ -12,10 +12,12 @@ export default function Account({
   user,
   onSignedIn,
   onUpdated,
+  onDeleted,
 }: {
   user: User | null | undefined;
   onSignedIn: (u: User) => void;
   onUpdated: (u: User) => void;
+  onDeleted: () => void;
 }) {
   useTitle("Your account");
 
@@ -29,6 +31,7 @@ export default function Account({
             <Details key={user.userID} user={user} onUpdated={onUpdated} />
             <Email user={user} onUpdated={onUpdated} />
             <Password />
+            <DeleteAccount onDeleted={onDeleted} />
           </div>
         </>
       ) : user === null ? (
@@ -257,6 +260,32 @@ function Password() {
       <Status error={error} notice={notice} />
       <button className="primary" disabled={busy}>
         {busy ? "Saving…" : "Change password"}
+      </button>
+    </form>
+  );
+}
+
+function DeleteAccount({ onDeleted }: { onDeleted: () => void }) {
+  const { busy, error, notice, run } = useForm({ 403: "Your password is wrong." });
+
+  return (
+    <form
+      className="fields"
+      onSubmit={(e) => {
+        if (!confirm("Delete your account and its booking history? This can't be undone.")) return e.preventDefault();
+        run(e, async (f) => {
+          await api.del("/auth/account", { password: f.password });
+          onDeleted();
+          return "";
+        });
+      }}
+    >
+      <h2>Delete account</h2>
+      <p className="rule">Your details and past bookings are deleted. Cancel any upcoming bookings first.</p>
+      <Field label="Password" name="password" type="password" required autoComplete="current-password" />
+      <Status error={error} notice={notice} />
+      <button className="secondary" disabled={busy}>
+        {busy ? "Deleting…" : "Delete account"}
       </button>
     </form>
   );

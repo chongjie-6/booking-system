@@ -268,7 +268,15 @@ export default function App() {
           <Route
             path="/account"
             element={
-              <Account user={user} onSignedIn={setUser} onUpdated={setUser} />
+              <Account
+                user={user}
+                onSignedIn={setUser}
+                onUpdated={setUser}
+                onDeleted={() => {
+                  setUser(null);
+                  navigate("/");
+                }}
+              />
             }
           />
           <Route

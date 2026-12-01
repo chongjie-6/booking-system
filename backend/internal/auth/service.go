@@ -26,6 +26,7 @@ var (
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrWrongPassword      = errors.New("current password is incorrect")
 	ErrResetTokenInvalid  = errors.New("reset token is unknown, expired or used")
+	ErrUpcomingBookings   = errors.New("user has upcoming bookings")
 )
 
 // PruneTokens deletes expired reset tokens and long-expired refresh tokens at startup and then daily until ctx is cancelled.
@@ -128,6 +129,20 @@ func ChangeEmailService(ctx context.Context, u *auth.UserInfo, req ChangeEmailRe
 		return user.User{}, user.ErrEmailTaken
 	}
 	return updated, err
+}
+
+// DeleteAccountService checks the password, then deletes the user, with their past bookings and sessions. Upcoming
+// bookings must be cancelled first, so none is lost without its refund. Takes a context, the signed-in user and the
+// password; returns ErrWrongPassword, ErrUpcomingBookings, or the database error.
+func DeleteAccountService(ctx context.Context, u *auth.UserInfo, password string) error {
+	if _, err := checkPassword(ctx, u.UserID, password); err != nil {
+		return err
+	}
+	deleted, err := dbDeleteUserWithoutUpcoming(ctx, u.UserID)
+	if err == nil && !deleted {
+		return ErrUpcomingBookings
+	}
+	return err
 }
 
 // ChangePasswordService checks the current password, saves the new one, revokes all the user's refresh tokens

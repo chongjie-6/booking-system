@@ -170,6 +170,34 @@ func ChangeEmail(w http.ResponseWriter, r *http.Request) {
 	response.Ok(w, u, nil)
 }
 
+// DeleteAccount deletes the signed-in user's account from a DeleteAccountRequest body, once their password checks out,
+// and clears this browser's auth cookies. Takes the request (with "user" set by middleware.Auth); responds 200, or 400,
+// 403 wrong password, 409 upcoming bookings, 500.
+func DeleteAccount(w http.ResponseWriter, r *http.Request) {
+	var req DeleteAccountRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	err := DeleteAccountService(r.Context(), middleware.User(r), req.Password)
+	if errors.Is(err, ErrWrongPassword) {
+		response.Error(w, response.NewError(http.StatusForbidden, "Your password is incorrect."))
+		return
+	}
+	if errors.Is(err, ErrUpcomingBookings) {
+		response.Error(w, response.NewError(http.StatusConflict,
+			"You have upcoming bookings. Cancel them, or wait until they've passed, before deleting your account."))
+		return
+	}
+	if err != nil {
+		log.Printf("delete account: %v", err)
+		response.Error(w, response.ErrInternalServerError)
+		return
+	}
+	clearAuthCookies(w)
+	response.Ok(w, nil, nil)
+}
+
 // ForgotPassword emails a reset link if the ForgotPasswordRequest email has an account.
 // Takes the request; responds 200 whether it does or not, so the response doesn't reveal which emails are registered, or 400/500.
 func ForgotPassword(w http.ResponseWriter, r *http.Request) {

@@ -28,6 +28,17 @@ func dbSetEmail(ctx context.Context, q db.Querier, userID, email string) (user.U
 	return pgx.CollectOneRow(rows, pgx.RowToStructByName[user.User])
 }
 
+// dbDeleteUserWithoutUpcoming deletes a user, and through ON DELETE CASCADE their bookings and tokens, unless they have
+// a booking for a showing still to start. Takes a context and user ID; returns whether they were deleted, or the database error.
+func dbDeleteUserWithoutUpcoming(ctx context.Context, userID string) (bool, error) {
+	tag, err := db.Pool.Exec(ctx, `
+	DELETE FROM users u WHERE u.user_id = @user_id AND NOT EXISTS (
+		SELECT 1 FROM bookings b JOIN events e USING (event_id) WHERE b.user_id = u.user_id AND e.starts_at > now()
+	)
+	`, pgx.NamedArgs{"user_id": userID})
+	return tag.RowsAffected() == 1, err
+}
+
 // dbUseResetToken deletes an unexpired reset token, then the user's other reset tokens, so each emailed link works once
 // and a reset retires every older link. Takes a context, a Tx and the token hash; returns the user ID, or pgx.ErrNoRows
 // if the token is unknown, expired or used. The DELETE locks the row, so a concurrent reuse matches nothing.
