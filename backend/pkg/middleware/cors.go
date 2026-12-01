@@ -29,7 +29,7 @@ func CORS(next http.Handler) http.Handler {
 		h.Set("Access-Control-Allow-Credentials", "true")
 		h.Add("Vary", "Origin")
 		if r.Method == http.MethodOptions {
-			h.Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE")
+			h.Set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE")
 			h.Set("Access-Control-Allow-Headers", "Origin,Content-Type,Authorization")
 			h.Set("Access-Control-Max-Age", "43200") // 12 hours
 			h.Add("Vary", "Access-Control-Request-Method")
