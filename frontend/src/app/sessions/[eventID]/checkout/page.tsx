@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from "@stripe/stripe-js";
 import { api, ApiError, type User } from "@/lib/api";
 import { Auth } from "@/components/Auth";
-import { total, totalCents, type Seat, type Showtime } from "@/lib/data";
+import { money, totalCents, type Seat, type Showtime } from "@/lib/data";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
 
@@ -44,7 +44,7 @@ export default function Checkout({
   onSignedIn: (u: User) => void;
   onBack: () => void;
   onFilms: () => void;
-  onBooked: (u: User, ref: string) => void;
+  onBooked: (u: User, ref: string, totalCents: number) => void;
 }) {
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,6 +52,9 @@ export default function Checkout({
   // Bumped to hold the seats again, e.g. when the user asks for more time.
   const [holds, setHolds] = useState(0);
   const [card, setCard] = useState<{ stripe: Stripe; elements: StripeElements }>();
+  // What Stripe will charge, from the server. Until it's known, the seats' prices from the seat map.
+  const [amount, setAmount] = useState<number>();
+  const price = amount ?? totalCents(seats);
   // Kept apart from error, so a hold that succeeds afterwards doesn't clear it.
   const [startError, setStartError] = useState<Error | null>(null);
   // Bumped to start the payment again after it failed to start.
@@ -82,6 +85,7 @@ export default function Checkout({
     api
       .post<Payment>(`${path}/payment`, { seatIDs })
       .then(async (p) => {
+        if (!gone) setAmount(p.amountCents);
         const stripe = await (stripeJS ??= loadStripe(p.publishableKey));
         if (!stripe) throw new Error("Couldn't load the card form. Check your connection and try again.");
         if (gone || !box.current) return;
@@ -113,7 +117,7 @@ export default function Checkout({
     }
     try {
       const { ref } = await api.post<{ ref: string }>(`${path}/bookings`, { paymentIntentID: result.paymentIntent.id });
-      onBooked(u, ref);
+      onBooked(u, ref, price);
     } catch (err) {
       // 409 and 404 mean the booking couldn't be made and the payment was refunded; anything else, it's still coming.
       const s = err instanceof ApiError ? err.status : 0;
@@ -159,6 +163,11 @@ export default function Checkout({
               Cancel from your account up to an hour before the session for a
               full refund.
             </p>
+            {amount !== undefined && amount !== totalCents(seats) && (
+              <p className="hint" role="status">
+                Prices changed since you chose your seats, so the total is now {money.format(amount / 100)}.
+              </p>
+            )}
             {!card && !shown && (
               <p className="none" role="status">
                 Loading the card form…
@@ -189,7 +198,7 @@ export default function Checkout({
                 onClick={() => (shown ? retry(user) : pay(user))}
                 disabled={busy || (!card && !shown)}
               >
-                {busy ? "Paying…" : shown ? "Try again" : `Pay ${total(seats)}`}
+                {busy ? "Paying…" : shown ? "Try again" : `Pay ${money.format(price / 100)}`}
               </button>
             )}
           </div>
@@ -200,7 +209,7 @@ export default function Checkout({
             Loading…
           </p>
         )}
-        <Ticket showtime={showtime} seats={seats} totalCents={totalCents(seats)} />
+        <Ticket showtime={showtime} seats={seats} totalCents={price} />
       </div>
     </main>
   );

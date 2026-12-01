@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from "react-router";
 import { api } from "@/lib/api";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
-import { ticketShowtime, totalCents, type UserBooking } from "@/lib/data";
+import { ticketShowtime, type UserBooking } from "@/lib/data";
 import { useTitle, type Entry } from "@/lib/routes";
 
 // Straight after booking, this tab's history holds the booking. Opened from a link, it's fetched; signed out, it can't be.
@@ -31,7 +31,7 @@ export default function Done() {
           <Ticket
             showtime={booking.showtime}
             seats={booking.seats}
-            totalCents={totalCents(booking.seats)}
+            totalCents={booking.totalCents}
             bookingRef={booking.ref}
           />
         </>

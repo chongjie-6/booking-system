@@ -243,13 +243,14 @@ export default function App() {
                       onSignedIn={setUser}
                       onBack={() => back(`/sessions/${showtime.id}`)}
                       onFilms={() => navigate("/")}
-                      onBooked={(u, ref) => {
+                      onBooked={(u, ref, totalCents) => {
                         const booking = {
                           ref,
                           name: u.firstName,
                           email: u.email,
                           showtime,
                           seats: chosen,
+                          totalCents,
                         };
                         navigate(`/bookings/${ref}`, {
                           replace: true,

@@ -41,7 +41,8 @@ export type Seat = {
 
 export type Showtime = { id: string; movie: Movie; start: Date; format: string; room: string; cinemaID: string; cinema: string }
 
-export type Booking = { ref: string; name: string; email: string; showtime: Showtime; seats: Seat[] }
+// totalCents is what Stripe charged, which can differ from the seats' prices if a price changed during checkout.
+export type Booking = { ref: string; name: string; email: string; showtime: Showtime; seats: Seat[]; totalCents: number }
 
 // Shape returned by GET /bookings, latest showing first
 export type UserBooking = {
