@@ -122,6 +122,19 @@ export type AdminCinema = Omit<Cinema, 'opens' | 'closes' | 'note'> & {
 export type RoomSeat = { row: string; number: number; type: Seat['type']; sold: boolean }
 // GET /admin/staff
 export type StaffMember = { userID: string; name: string; email: string }
+
+// Shape returned by GET /admin/bookings?ref=, for checking a booking in at the door. room includes the cinema.
+export type DoorBooking = {
+  bookingID: string
+  ref: string
+  name: string
+  title: string
+  startsAt: string
+  timeZone: string
+  room: string
+  seats: string[]
+  checkedInAt: string | null
+}
 export type Format = { formatID: string; name: string; basePriceCents: number }
 export type Surcharge = { seatType: Seat['type']; surchargeCents: number }
 

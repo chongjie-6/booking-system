@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -149,6 +150,34 @@ func DeleteEvent(w http.ResponseWriter, r *http.Request) {
 		_, err := tx.Exec(ctx, `DELETE FROM events WHERE event_id = $1`, eventID)
 		return err
 	})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Ok(w, nil, nil)
+}
+
+// FindBookings looks up bookings by the ref a customer shows at the door, among showings that haven't finished. Refs are
+// unique within a showing, so there's rarely more than one. Takes ?ref=; responds 200 with []DoorBooking, or 500.
+func FindBookings(w http.ResponseWriter, r *http.Request) {
+	bs, err := dbFindBookings(r.Context(), db.Pool, strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("ref"))))
+	if err != nil {
+		log.Printf("admin find bookings: %v", err)
+		response.Error(w, err)
+		return
+	}
+	response.Ok(w, bs, nil)
+}
+
+// CheckIn marks a booking checked in at the door. Takes the booking ID in the path; responds 200, or 404, 409 already
+// checked in, 500.
+func CheckIn(w http.ResponseWriter, r *http.Request) {
+	now, err := dbCheckIn(r.Context(), db.Pool, r.PathValue("id"))
+	if errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02" {
+		err = errNoBooking
+	} else if err == nil && !now {
+		err = errCheckedIn
+	}
 	if err != nil {
 		response.Error(w, err)
 		return

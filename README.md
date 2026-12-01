@@ -117,6 +117,8 @@ Each cinema has an address and position (customers see cinemas nearest first), a
 
 A showing can't start while its screen is showing another film, and must start and finish within its cinema's hours (`cinema_hours`, overridden for a date by `cinema_hour_exceptions`). Once a showing has sold seats it can't be changed or deleted.
 
+At the door, **Check in** on the admin page finds a booking by the reference on the customer's ticket and checks it in, once.
+
 **Times are on each cinema's clock.** Showings are stored as instants, and every cinema has an IANA `time_zone`. The site shows each session's time on its cinema's clock wherever the viewer is, emails do the same, and staff enter showing times in the cinema's local time.
 
 ### IP country database

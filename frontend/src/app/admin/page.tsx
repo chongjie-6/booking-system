@@ -13,6 +13,7 @@ import {
   type AdminCinema,
   type AdminMovie,
   type AdminShowing,
+  type DoorBooking,
   type Format,
   type Room,
   type StaffMember,
@@ -20,8 +21,8 @@ import {
 } from "@/lib/data";
 import { useTitle } from "@/lib/routes";
 
-// Staff manage films, showings, formats and seat surcharges; set up cinemas, their hours, screens and seats; and choose
-// who else is staff. onChanged refreshes the public listings.
+// Staff check bookings in at the door; manage films, showings, formats and seat surcharges; set up cinemas, their hours,
+// screens and seats; and choose who else is staff. onChanged refreshes the public listings.
 export default function Admin({
   user,
   onSignedIn,
@@ -100,6 +101,10 @@ function Manage({ me, onChanged }: { me: string; onChanged: () => void }) {
 
   return (
     <>
+      <section>
+        <h2>Check in</h2>
+        <CheckIn />
+      </section>
       <section>
         <h2>Add a film</h2>
         <MovieForm onSaved={saved} />
@@ -524,5 +529,73 @@ function StaffItem({ member, me, onSaved }: { member: StaffMember; me: boolean; 
         </div>
       )}
     </li>
+  );
+}
+
+// Finds bookings by the reference a customer shows at the door, and checks them in.
+function CheckIn() {
+  const [ref, setRef] = useState("");
+  // undefined until a search
+  const [found, setFound] = useState<DoorBooking[]>();
+  const [checkError, setCheckError] = useState("");
+  const { busy, error, notice, run } = useForm({});
+  const look = async (r: string) => setFound(await api.get<DoorBooking[]>(`/admin/bookings?ref=${encodeURIComponent(r)}`));
+
+  async function checkIn(b: DoorBooking) {
+    setCheckError("");
+    try {
+      await api.post(`/admin/bookings/${b.bookingID}/check-in`);
+    } catch (err) {
+      setCheckError((err as Error).message);
+    }
+    look(ref).catch(() => {});
+  }
+
+  return (
+    <>
+      <form
+        className="fields"
+        onSubmit={(e) =>
+          run(e, async (f) => {
+            setRef(f.ref.trim());
+            setCheckError("");
+            await look(f.ref.trim());
+            return "";
+          })
+        }
+      >
+        <Field label="Booking reference" name="ref" required pattern="\s*[0-9A-Fa-f]{8}\s*" title="8 letters and digits, e.g. 3F9A01BC" />
+        <Status error={error} notice={notice} />
+        <button className="primary" disabled={busy}>
+          {busy ? "Finding…" : "Find booking"}
+        </button>
+      </form>
+      {found && !found.length && <p className="none">No booking with that reference for a showing that's still on.</p>}
+      {found && found.length > 0 && (
+        <ul className="showings">
+          {found.map((b) => {
+            const start = new Date(b.startsAt);
+            return (
+              <li key={b.bookingID}>
+                <p>
+                  <strong>{b.name}</strong> · {b.title} · {formatDay(start, b.timeZone)}, {formatTime(start, b.timeZone)} ·{" "}
+                  {b.room} · Seats {b.seats.join(", ")}
+                </p>
+                {b.checkedInAt ? (
+                  <p className="rule">Checked in at {formatTime(new Date(b.checkedInAt), b.timeZone)}.</p>
+                ) : (
+                  <div className="row-actions">
+                    <button className="link" onClick={() => checkIn(b)}>
+                      Check in {b.seats.length} {b.seats.length === 1 ? "person" : "people"}
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <Status error={checkError} notice="" />
+    </>
   );
 }

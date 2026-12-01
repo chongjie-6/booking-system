@@ -63,6 +63,19 @@ type Showing struct {
 	Booked   int       `json:"booked"`
 }
 
+// DoorBooking is a booking as staff see it at the door: whose it is, what for, and whether it's been checked in.
+type DoorBooking struct {
+	BookingID   string     `db:"booking_id" json:"bookingID"`
+	Ref         string     `db:"ref" json:"ref"`
+	Name        string     `db:"name" json:"name"`
+	Title       string     `db:"title" json:"title"`
+	StartsAt    time.Time  `db:"starts_at" json:"startsAt"`
+	TimeZone    string     `db:"time_zone" json:"timeZone"`
+	Room        string     `db:"room" json:"room"`   // with its cinema, e.g. "Mildura · Screen 4"
+	Seats       []string   `db:"seats" json:"seats"` // e.g. "C4"
+	CheckedInAt *time.Time `db:"checked_in_at" json:"checkedInAt"`
+}
+
 // Format is a kind of showing, e.g. "IMAX", with what a standard seat at one costs.
 type Format struct {
 	FormatID       string `db:"format_id" json:"formatID"`

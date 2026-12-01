@@ -160,6 +160,40 @@ func dbWithinHours(ctx context.Context, q db.Querier, eventID string) (bool, err
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
 }
 
+// dbFindBookings fetches the bookings with a ref whose showings haven't finished, soonest first, as staff see them at the
+// door. Takes a context, querier and the upper-case ref; returns the bookings or the database error.
+func dbFindBookings(ctx context.Context, q db.Querier, ref string) ([]DoorBooking, error) {
+	rows, _ := q.Query(ctx, `
+	SELECT b.booking_id, upper(right(b.booking_id::text, 8)) AS ref, u.first_name || ' ' || u.last_name AS name, m.title,
+	e.starts_at, c.time_zone, c.name || ' · ' || r.name AS room,
+	array_agg(s.row_label || s.seat_number ORDER BY s.row_label, s.seat_number) AS seats, b.checked_in_at
+	FROM bookings b
+	JOIN users u ON u.user_id = b.user_id
+	JOIN events e ON e.event_id = b.event_id
+	JOIN movies m ON m.movie_id = e.movie_id
+	JOIN rooms r ON r.room_id = e.room_id
+	JOIN cinemas c ON c.cinema_id = r.cinema_id
+	JOIN booking_seats bs ON bs.booking_id = b.booking_id
+	JOIN seats s ON s.seat_id = bs.seat_id
+	WHERE upper(right(b.booking_id::text, 8)) = @ref AND e.starts_at + make_interval(mins => m.runtime_minutes) > now()
+	GROUP BY b.booking_id, u.user_id, e.event_id, m.movie_id, c.cinema_id, r.room_id
+	ORDER BY e.starts_at
+	`, pgx.NamedArgs{"ref": ref})
+	return pgx.CollectRows(rows, pgx.RowToStructByName[DoorBooking])
+}
+
+// dbCheckIn marks a booking checked in, once. Takes a context, querier and booking ID; returns whether it was checked in
+// now (false: it already was), pgx.ErrNoRows if there's no such booking, or the database error.
+func dbCheckIn(ctx context.Context, q db.Querier, bookingID string) (bool, error) {
+	rows, _ := q.Query(ctx, `
+	WITH done AS (
+		UPDATE bookings SET checked_in_at = now() WHERE booking_id = @booking_id AND checked_in_at IS NULL RETURNING 1
+	)
+	SELECT EXISTS (SELECT 1 FROM done) FROM bookings WHERE booking_id = @booking_id
+	`, pgx.NamedArgs{"booking_id": bookingID})
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
+}
+
 // dbSaveEvent inserts a showing (eventID "") or replaces one. Takes a context, querier, event ID and request; returns the
 // showing's ID, or the database error (23503 if the film, room or format doesn't exist).
 func dbSaveEvent(ctx context.Context, q db.Querier, eventID string, e eventRequest) (string, error) {

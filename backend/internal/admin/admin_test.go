@@ -22,7 +22,7 @@ import (
 
 // TestShowings checks films and showings can be added and changed, that a screen can't be double-booked, that showings
 // must be in the future and within the cinema's hours, and that a showing with bookings (or a film with showings) can't
-// be changed or deleted.
+// be changed or deleted, and checking in at the door.
 // Needs DATABASE_URL. Handlers commit, so the rows are deleted after.
 func TestShowings(t *testing.T) {
 	if os.Getenv("DATABASE_URL") == "" {
@@ -122,7 +122,10 @@ func TestShowings(t *testing.T) {
 		t.Fatalf("move showing onto another = %d, want 409", status)
 	}
 
-	if _, err := db.Pool.Exec(ctx, `INSERT INTO bookings (event_id, user_id) VALUES ($1, $2)`, first, user); err != nil {
+	seat := one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', 1) RETURNING seat_id`, room)
+	booking := one(`INSERT INTO bookings (event_id, user_id) VALUES ($1, $2) RETURNING booking_id`, first, user)
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents)
+		VALUES ($1, $2, $3, $4, 1500)`, booking, first, room, seat); err != nil {
 		t.Fatal(err)
 	}
 	if status, _ := call(UpdateEvent, http.MethodPut, first, showing(at.Add(-3*time.Hour))); status != http.StatusConflict {
@@ -153,6 +156,23 @@ func TestShowings(t *testing.T) {
 			m.Showings[0].Room != "Admin test · Admin test screen" || m.Showings[0].TimeZone != "UTC") {
 			t.Fatalf("listed showings = %+v, want just the booked one", m.Showings)
 		}
+	}
+
+	// At the door: found by its ref in any case, checked in once.
+	ref := strings.ToLower(booking[len(booking)-8:])
+	found, err := dbFindBookings(ctx, db.Pool, strings.ToUpper(ref))
+	if err != nil || len(found) != 1 || found[0].BookingID != booking || found[0].Name != "A A" ||
+		found[0].Seats[0] != "A1" || found[0].CheckedInAt != nil {
+		t.Fatalf("find by ref = %+v, %v; want the booking, not checked in", found, err)
+	}
+	if status, _ := call(CheckIn, http.MethodPost, booking, nil); status != http.StatusOK {
+		t.Fatalf("check in = %d, want 200", status)
+	}
+	if status, _ := call(CheckIn, http.MethodPost, booking, nil); status != http.StatusConflict {
+		t.Fatalf("check in again = %d, want 409", status)
+	}
+	if status, _ := call(CheckIn, http.MethodPost, movie, nil); status != http.StatusNotFound {
+		t.Fatalf("check in unknown booking = %d, want 404", status)
 	}
 }
 
