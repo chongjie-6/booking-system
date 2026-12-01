@@ -14,22 +14,41 @@ import (
 // holdTTL is how long chosen seats stay held while the user checks out.
 const holdTTL = 10 * time.Minute
 
-// holdScript holds every seat in KEYS for user ARGV[1] for ARGV[2] ms, or none of them if another user holds one.
-// The user's own holds are refreshed. Returns 1 on a clash, else 0.
+// holdScript holds every seat in KEYS[2..] for user ARGV[1] for ARGV[2] ms, or none of them if another user holds one.
+// KEYS[1] is the set of the user's held seat keys: a new hold releases the seats they held before, so one account holds
+// at most one checkout's seats and can't make showings look sold out. Their own holds are refreshed. Returns 1 on a
+// clash, else 0.
+// ponytail: it touches the seat keys in the set without naming them in KEYS, which one Redis allows; Redis Cluster
+// would need the user's keys in one hash slot.
 var holdScript = redis.NewScript(`
-for _, k in ipairs(KEYS) do
-	local h = redis.call('GET', k)
+for i = 2, #KEYS do
+	local h = redis.call('GET', KEYS[i])
 	if h and h ~= ARGV[1] then return 1 end
 end
-for _, k in ipairs(KEYS) do redis.call('SET', k, ARGV[1], 'PX', ARGV[2]) end
-return 0`)
-
-// releaseScript deletes the holds in KEYS that user ARGV[1] owns, leaving other users' holds alone.
-var releaseScript = redis.NewScript(`
-for _, k in ipairs(KEYS) do
+for _, k in ipairs(redis.call('SMEMBERS', KEYS[1])) do
 	if redis.call('GET', k) == ARGV[1] then redis.call('DEL', k) end
 end
+redis.call('DEL', KEYS[1])
+for i = 2, #KEYS do
+	redis.call('SET', KEYS[i], ARGV[1], 'PX', ARGV[2])
+	redis.call('SADD', KEYS[1], KEYS[i])
+end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 0`)
+
+// releaseScript deletes the holds in KEYS[2..] that user ARGV[1] owns, leaving other users' holds alone, and takes them
+// out of the user's set, KEYS[1].
+var releaseScript = redis.NewScript(`
+for i = 2, #KEYS do
+	if redis.call('GET', KEYS[i]) == ARGV[1] then redis.call('DEL', KEYS[i]) end
+	redis.call('SREM', KEYS[1], KEYS[i])
+end
+return 0`)
+
+// userHoldKeys returns the Redis key of the set of the user's held seat keys, followed by the seats' keys.
+func userHoldKeys(userID, eventID string, seatIDs []string) []string {
+	return append([]string{"holds:" + userID}, holdKeys(eventID, seatIDs)...)
+}
 
 // holdKeys returns the Redis key of each seat's hold for the showing, in seatIDs order.
 func holdKeys(eventID string, seatIDs []string) []string {
@@ -43,7 +62,7 @@ func holdKeys(eventID string, seatIDs []string) []string {
 // hold holds the seats for userID, or returns errSeatsTaken if another user holds one. If Redis is down it logs and
 // returns nil: booking carries on without holds and booking_seats' unique key stops double sales (see the README).
 func hold(ctx context.Context, eventID, userID string, seatIDs []string) error {
-	clash, err := holdScript.Run(ctx, rdb.Client, holdKeys(eventID, seatIDs), userID, holdTTL.Milliseconds()).Int()
+	clash, err := holdScript.Run(ctx, rdb.Client, userHoldKeys(userID, eventID, seatIDs), userID, holdTTL.Milliseconds()).Int()
 	if err != nil {
 		log.Printf("seat hold skipped: %v", err)
 		return nil
@@ -56,7 +75,7 @@ func hold(ctx context.Context, eventID, userID string, seatIDs []string) error {
 
 // release drops userID's holds on the seats. A Redis error is ignored, since the holds expire on their own.
 func release(ctx context.Context, eventID, userID string, seatIDs []string) {
-	releaseScript.Run(ctx, rdb.Client, holdKeys(eventID, seatIDs), userID)
+	releaseScript.Run(ctx, rdb.Client, userHoldKeys(userID, eventID, seatIDs), userID)
 }
 
 // Holders returns which user holds each seat for the showing ("" for none), in seatIDs order, or nil if Redis is down.
