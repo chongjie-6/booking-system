@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -14,6 +15,9 @@ import (
 var tmdbAPI = "https://api.themoviedb.org/3"
 
 var tmdbClient = &http.Client{Timeout: 10 * time.Second}
+
+// errNoTMDBMovie means TMDB has no film with that ID, e.g. staff mistyped it.
+var errNoTMDBMovie = errors.New("no such TMDB movie")
 
 // tmdbMovie is the part of TMDB's GET /movie/{id} we keep. The paths and TrailerKey are "" when TMDB has none.
 type tmdbMovie struct {
@@ -55,6 +59,11 @@ func FillFromTMDB(ctx context.Context) {
 			wg.Go(func() {
 				defer func() { <-slots }()
 				m, err := fetchTMDB(ctx, token, tmdbID)
+				if errors.Is(err, errNoTMDBMovie) {
+					// Saved with no details, so it isn't asked for again every minute; it keeps a drawn poster.
+					log.Printf("tmdb movie %d: not on TMDB, so it keeps its own details", tmdbID)
+					m, err = tmdbMovie{}, nil
+				}
 				if err == nil {
 					err = dbSetTMDB(ctx, movieID, m)
 				}
@@ -90,6 +99,9 @@ func fetchTMDB(ctx context.Context, token string, tmdbID int) (tmdbMovie, error)
 		return body.tmdbMovie, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return body.tmdbMovie, errNoTMDBMovie
+	}
 	if res.StatusCode != http.StatusOK {
 		return body.tmdbMovie, fmt.Errorf("TMDB answered %s", res.Status)
 	}
