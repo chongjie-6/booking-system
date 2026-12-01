@@ -12,6 +12,7 @@ var (
 	errBadRef      = response.NewError(http.StatusBadRequest, "That film, screen or format doesn't exist.")
 	errPast        = response.NewError(http.StatusBadRequest, "Showings must start in the future.")
 	errHasBookings = response.NewError(http.StatusConflict, "This showing has bookings, so it can't be changed or deleted.")
+	errClosed      = response.NewError(http.StatusConflict, "That cinema is closed then, or the film would run past closing time.")
 	errHasShowings = response.NewError(http.StatusConflict, "This film still has showings. Delete them first.")
 	errOverlap     = response.NewError(http.StatusConflict, "That screen is showing another film then.")
 	errTMDBIDInUse = response.NewError(http.StatusConflict, "Another film already has that TMDB ID.")

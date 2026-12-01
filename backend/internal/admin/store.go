@@ -144,6 +144,29 @@ func dbOverlaps(ctx context.Context, q db.Querier, eventID, movieID, roomID stri
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
 }
 
+// dbWithinHours reports whether a showing runs entirely within its cinema's opening hours, on the cinema's clock: inside
+// the hours of the day it starts, or of the day before when those run past midnight. Takes a context, querier and event
+// ID; returns whether it fits, or the database error.
+func dbWithinHours(ctx context.Context, q db.Querier, eventID string) (bool, error) {
+	rows, _ := q.Query(ctx, `
+	SELECT EXISTS (
+		SELECT 1
+		FROM events e
+		JOIN movies m USING (movie_id)
+		JOIN rooms r ON r.room_id = e.room_id
+		JOIN cinemas c ON c.cinema_id = r.cinema_id
+		CROSS JOIN LATERAL (SELECT e.starts_at AT TIME ZONE c.time_zone AS starts) s
+		CROSS JOIN LATERAL unnest(ARRAY[s.starts::date - 1, s.starts::date]) AS d (day)
+		CROSS JOIN LATERAL cinema_hours_on(c.cinema_id, d.day) AS h
+		WHERE e.event_id = @event_id AND h.opens IS NOT NULL
+		AND s.starts >= d.day + h.opens
+		AND s.starts + make_interval(mins => m.runtime_minutes)
+			<= d.day + h.closes + CASE WHEN h.closes <= h.opens THEN interval '1 day' ELSE interval '0' END
+	)
+	`, pgx.NamedArgs{"event_id": eventID})
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
+}
+
 // dbSaveEvent inserts a showing (eventID "") or replaces one. Takes a context, querier, event ID and request; returns the
 // showing's ID, or the database error (23503 if the film, room or format doesn't exist).
 func dbSaveEvent(ctx context.Context, q db.Querier, eventID string, e eventRequest) (string, error) {

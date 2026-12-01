@@ -24,8 +24,21 @@ export type Movie = {
   showings: Showing[]
 }
 
-// Shape returned by GET /cinemas, by name. lat and lng are WGS84 degrees.
-export type Cinema = { cinemaID: string; name: string; address: string; city: string; state: string; lat: number; lng: number }
+// Shape returned by GET /cinemas, by name. lat and lng are WGS84 degrees. opens and closes are today's hours on the
+// cinema's clock ("HH:MM"), null when it's closed today; note says why the hours differ today, e.g. 'Christmas Day'.
+export type Cinema = {
+  cinemaID: string
+  name: string
+  address: string
+  city: string
+  state: string
+  lat: number
+  lng: number
+  timeZone: string
+  opens: string | null
+  closes: string | null
+  note: string
+}
 export type Place = Pick<Cinema, 'lat' | 'lng'>
 
 // Kilometres between two places along the Earth's surface (haversine, on a sphere: within 0.5% of the real ellipsoid).
@@ -251,3 +264,11 @@ export function fromWallTime(local: string, timeZone: string) {
   return new Date(asUTC - offset(asUTC - offset(asUTC)))
 }
 
+// An "HH:MM" time of day as people read it, e.g. "9:30 am".
+export const formatClock = (hhmm: string) => formatTime(new Date(`2000-01-01T${hhmm}`))
+
+// A cinema's hours today, e.g. "Open today 9:30 am to 1:00 am", or "Closed today · Christmas Day".
+export function hoursToday(c: Pick<Cinema, 'opens' | 'closes' | 'note'>) {
+  const note = c.note ? ` · ${c.note}` : ''
+  return c.opens && c.closes ? `Open today ${formatClock(c.opens)} to ${formatClock(c.closes)}${note}` : `Closed today${note}`
+}

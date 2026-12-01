@@ -126,13 +126,13 @@ func DeleteMovie(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateEvent adds a showing. Takes an eventRequest body; responds 201 with its ID, or 400 bad body, start in the past or
-// unknown film, screen or format, 409 the screen is busy then, 500.
+// unknown film, screen or format, 409 the screen is busy or the cinema closed then, 500.
 func CreateEvent(w http.ResponseWriter, r *http.Request) {
 	saveEvent(w, r, "")
 }
 
 // UpdateEvent replaces a showing that has no bookings. Takes the event ID in the path and an eventRequest body;
-// responds 200, or 400 as for CreateEvent, 404, 409 has bookings or the screen is busy then, 500.
+// responds 200, or 400 as for CreateEvent, 404, 409 has bookings, the screen is busy or the cinema closed then, 500.
 func UpdateEvent(w http.ResponseWriter, r *http.Request) {
 	saveEvent(w, r, r.PathValue("id"))
 }
@@ -213,7 +213,14 @@ func saveEvent(w http.ResponseWriter, r *http.Request, eventID string) {
 		if overlaps {
 			return errOverlap
 		}
-		id, err = dbSaveEvent(ctx, tx, eventID, req)
+		if id, err = dbSaveEvent(ctx, tx, eventID, req); err != nil {
+			return err
+		}
+		// Checked on the saved row, so an unknown film or screen fails as such first.
+		open, err := dbWithinHours(ctx, tx, id)
+		if err == nil && !open {
+			err = errClosed
+		}
 		return err
 	})
 	if code(err) == "23503" { // no such film, room or format

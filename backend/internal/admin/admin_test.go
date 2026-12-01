@@ -13,7 +13,8 @@ import (
 )
 
 // TestShowings checks films and showings can be added and changed, that a screen can't be double-booked, that showings
-// must be in the future, and that a showing with bookings (or a film with showings) can't be changed or deleted.
+// must be in the future and within the cinema's hours, and that a showing with bookings (or a film with showings) can't
+// be changed or deleted.
 // Needs DATABASE_URL. Handlers commit, so the rows are deleted after.
 func TestShowings(t *testing.T) {
 	if os.Getenv("DATABASE_URL") == "" {
@@ -43,7 +44,7 @@ func TestShowings(t *testing.T) {
 		return id
 	}
 
-	// The cinema keeps UTC, so the times below are its local times too.
+	// The cinema keeps UTC, so the times below are its local times too. Open 8:00 to 23:59 daily.
 	cinema := one(`INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng, time_zone)
 		VALUES ('Admin test', '1 Test St', 'Melbourne', 'VIC', 'AU', '3000', -37.81, 144.96, 'UTC') RETURNING cinema_id`)
 	room := one(`INSERT INTO rooms (cinema_id, name, capacity) VALUES ($1, 'Admin test screen', 1) RETURNING room_id`, cinema)
@@ -57,12 +58,21 @@ func TestShowings(t *testing.T) {
 		db.Pool.Exec(ctx, `DELETE FROM users WHERE user_id = $1`, user)
 		db.Pool.Exec(ctx, `DELETE FROM events WHERE room_id = $1`, room)
 		db.Pool.Exec(ctx, `DELETE FROM rooms WHERE room_id = $1`, room)
-		db.Pool.Exec(ctx, `DELETE FROM cinemas WHERE cinema_id = $1`, cinema)
+		db.Pool.Exec(ctx, `DELETE FROM cinemas WHERE cinema_id = $1`, cinema) // and its hours
 		db.Pool.Exec(ctx, `DELETE FROM movies WHERE movie_id = $1`, movie)
 		db.Pool.Exec(ctx, `DELETE FROM event_formats WHERE format_id = $1`, format)
 	})
+	tomorrow := time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO cinema_hours (cinema_id, weekday, opens, closes)
+		SELECT $1, d, '08:00', '23:59' FROM generate_series(0, 6) AS d`, cinema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO cinema_hour_exceptions (cinema_id, day, note) VALUES ($1, $2, 'Closed for a test')`,
+		cinema, tomorrow.Add(24*time.Hour).Format(time.DateOnly)); err != nil {
+		t.Fatal(err)
+	}
 
-	at := time.Now().Add(24 * time.Hour).Truncate(time.Minute)
+	at := tomorrow.Add(12 * time.Hour)
 	showing := func(start time.Time) eventRequest {
 		return eventRequest{MovieID: movie, RoomID: room, StartsAt: start, FormatID: format}
 	}
@@ -82,6 +92,15 @@ func TestShowings(t *testing.T) {
 	}
 	if status, _ := call(CreateEvent, http.MethodPost, "", showing(time.Now().Add(-time.Hour))); status != http.StatusBadRequest {
 		t.Fatalf("showing in the past = %d, want 400", status)
+	}
+	for name, start := range map[string]time.Time{
+		"before opening":     tomorrow.Add(7 * time.Hour),
+		"past closing":       tomorrow.Add(23 * time.Hour),
+		"on a day it's shut": at.Add(24 * time.Hour),
+	} {
+		if status, _ := call(CreateEvent, http.MethodPost, "", showing(start)); status != http.StatusConflict {
+			t.Fatalf("showing %s = %d, want 409", name, status)
+		}
 	}
 	bad := showing(at.Add(48 * time.Hour))
 	bad.RoomID = movie // a UUID, but not a room's

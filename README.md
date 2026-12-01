@@ -113,7 +113,9 @@ Staff manage films and showings at `/admin` (an **Admin** link appears in the he
 docker compose exec postgres psql -U booking -d booking -c "UPDATE users SET user_role = 'admin' WHERE email = 'you@example.com'"
 ```
 
-Screens and their seats are still set up with SQL, as in `backend/seed.sql`. A showing can't start while its screen is showing another film, and once a showing has sold seats it can't be changed or deleted.
+Screens and their seats are still set up with SQL, as in `backend/seed.sql`.
+
+A showing can't start while its screen is showing another film, and must start and finish within its cinema's hours (`cinema_hours`, overridden for a date by `cinema_hour_exceptions`). Once a showing has sold seats it can't be changed or deleted.
 
 **Times are on each cinema's clock.** Showings are stored as instants, and every cinema has an IANA `time_zone`. The site shows each session's time on its cinema's clock wherever the viewer is, emails do the same, and staff enter showing times in the cinema's local time.
 

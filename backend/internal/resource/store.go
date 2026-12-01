@@ -48,9 +48,16 @@ func dbComingSoon(ctx context.Context) ([]Movie, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Movie])
 }
 
-// dbListCinemas fetches every cinema. Takes a context; returns them by name, or the database error.
+// dbListCinemas fetches every cinema with its hours today, on its own clock. Takes a context; returns them by name, or
+// the database error.
 func dbListCinemas(ctx context.Context) ([]Cinema, error) {
-	rows, _ := db.Pool.Query(ctx, `SELECT cinema_id, name, address, city, state, lat, lng FROM cinemas ORDER BY name`)
+	rows, _ := db.Pool.Query(ctx, `
+	SELECT c.cinema_id, c.name, c.address, c.city, c.state, c.lat, c.lng, c.time_zone,
+	to_char(h.opens, 'HH24:MI') AS opens, to_char(h.closes, 'HH24:MI') AS closes, COALESCE(h.note, '') AS note
+	FROM cinemas c
+	LEFT JOIN LATERAL cinema_hours_on(c.cinema_id, (now() AT TIME ZONE c.time_zone)::date) AS h ON true
+	ORDER BY c.name
+	`)
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Cinema])
 }
 

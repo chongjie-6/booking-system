@@ -9,6 +9,7 @@ import {
   findSessions,
   formatDay,
   formatKm,
+  hoursToday,
   toParams,
   upcomingDays,
   type Cinema,
@@ -164,6 +165,7 @@ export function QuickBook({ movies, initial }: { movies: Movie[] | null | undefi
                             {here && <b>{formatKm(distanceKm(here, c))} · </b>}
                             {c.address}, {c.city}
                           </small>
+                          <small>{hoursToday(c)}</small>
                         </span>
                         <input
                           type="checkbox"

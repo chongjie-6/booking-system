@@ -9,6 +9,7 @@ import {
   findShowtime,
   fromParams,
   fromWallTime,
+  hoursToday,
   seatLabel,
   showtimesFor,
   slug,
@@ -133,6 +134,11 @@ describe("data", () => {
     expect(dayKey(new Date("2026-12-05T14:30:00Z"), "Australia/Perth")).toBe("2026-12-05"); // but not yet in Perth
     const local = new Date(2026, 10, 24, 19, 30);
     expect(fromWallTime(wallTime(local), Intl.DateTimeFormat().resolvedOptions().timeZone).getTime()).toBe(local.getTime());
+  });
+
+  it("describes a cinema's hours today", () => {
+    expect(hoursToday({ opens: "09:30", closes: "01:00", note: "" })).toMatch(/^Open today 9:30\sam to 1:00\sam$/);
+    expect(hoursToday({ opens: null, closes: null, note: "Christmas Day" })).toBe("Closed today · Christmas Day");
   });
 
   it("formats seats and totals", () => {

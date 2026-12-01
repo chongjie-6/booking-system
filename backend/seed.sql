@@ -51,7 +51,7 @@ WHERE name NOT IN ('Melbourne Central', 'Mildura');
 INSERT INTO cinema_hours (cinema_id, weekday, opens, closes)
 SELECT c.cinema_id, d, coalesce(h.opens, '09:30')::time, coalesce(h.closes, '01:00')::time
 FROM cinemas c
-LEFT JOIN (VALUES ('Melbourne Central', '10:30', '01:00'), ('Mildura', '09:30', '23:30')) AS h (cinema, opens, closes)
+LEFT JOIN (VALUES ('Melbourne Central', '09:00', '01:00'), ('Mildura', '09:30', '23:30')) AS h (cinema, opens, closes)
     ON c.name = h.cinema,
 generate_series(0, 6) AS d;
 
@@ -60,7 +60,7 @@ INSERT INTO cinema_hour_exceptions (cinema_id, day, opens, closes, note)
 SELECT cinema_id, make_date(extract(year FROM now() AT TIME ZONE time_zone)::int, 12, 25), NULL::time, NULL::time, 'Christmas Day'
 FROM cinemas
 UNION ALL
-SELECT cinema_id, (now() AT TIME ZONE time_zone)::date + 6, '10:30', '02:00', 'Late-night marathon'
+SELECT cinema_id, (now() AT TIME ZONE time_zone)::date + 6, '09:00', '02:00', 'Late-night marathon'
 FROM cinemas WHERE name = 'Melbourne Central';
 
 INSERT INTO seats (room_id, row_label, seat_number, seat_type)

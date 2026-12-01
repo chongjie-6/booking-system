@@ -1,0 +1,1 @@
+DROP FUNCTION IF EXISTS cinema_hours_on(UUID, DATE);

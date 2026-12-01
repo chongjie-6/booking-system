@@ -30,7 +30,9 @@ type Showing struct {
 	TimeZone string    `json:"timeZone"`
 }
 
-// Cinema is one site, e.g. "Melbourne Central", with its street address and WGS84 position, for sorting by distance.
+// Cinema is one site, e.g. "Melbourne Central", with its street address and WGS84 position, for sorting by distance,
+// and its hours today on its own clock: Opens and Closes as "HH:MM", nil when it's closed today; Note says why, if a
+// holiday changes them (e.g. "Christmas Day").
 type Cinema struct {
 	CinemaID string  `db:"cinema_id" json:"cinemaID"`
 	Name     string  `db:"name" json:"name"`
@@ -39,6 +41,10 @@ type Cinema struct {
 	State    string  `db:"state" json:"state"`
 	Lat      float64 `db:"lat" json:"lat"`
 	Lng      float64 `db:"lng" json:"lng"`
+	TimeZone string  `db:"time_zone" json:"timeZone"`
+	Opens    *string `db:"opens" json:"opens"`
+	Closes   *string `db:"closes" json:"closes"`
+	Note     string  `db:"note" json:"note"`
 }
 
 // Seat is one seat in a showing's room. PriceCents is the format's price plus the seat type's surcharge.
