@@ -20,11 +20,16 @@ func dbSetPasswordAndRevokeTokens(ctx context.Context, q db.Querier, userID stri
 	return err
 }
 
-// dbSetEmail changes a user's email. Takes a context, a Pool or Tx, the user ID and email; returns the updated user, or the
-// database error (23505 on users_email_key if another account has it).
-func dbSetEmail(ctx context.Context, q db.Querier, userID, email string) (user.User, error) {
-	rows, _ := q.Query(ctx, `UPDATE users SET email = @email WHERE user_id = @user_id RETURNING *`,
-		pgx.NamedArgs{"user_id": userID, "email": email})
+// dbSetPendingEmail saves the address a user wants to change to, replacing any earlier one, unless another account has it.
+// Takes a context, a Pool or Tx, the user ID and address; returns the updated user, pgx.ErrNoRows if the address is
+// taken, or the database error.
+func dbSetPendingEmail(ctx context.Context, q db.Querier, userID, email string) (user.User, error) {
+	rows, _ := q.Query(ctx, `
+	UPDATE users SET pending_email = @email
+	WHERE user_id = @user_id
+	AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(@email) AND user_id <> @user_id)
+	RETURNING *
+	`, pgx.NamedArgs{"user_id": userID, "email": email})
 	return pgx.CollectOneRow(rows, pgx.RowToStructByName[user.User])
 }
 
@@ -57,13 +62,44 @@ func dbUseResetToken(ctx context.Context, tx pgx.Tx, tokenHash string) (string, 
 	return userID, err
 }
 
-// dbPruneTokens deletes expired reset tokens, which no link can use any more, and refresh tokens that expired over 30 days ago,
-// so neither table grows forever. Refresh tokens are kept a month past expiry because dbGetSeenIPs and dbHasDevice read them:
-// a user back within a month of their last session still counts as a known IP and device.
+// dbUseVerificationToken deletes an unexpired verification token and, if it was sent to the user's unverified email or
+// their pending email (the addresses the consumer sends links to), makes that address their verified email, clears the
+// pending one and deletes the user's other verification tokens. Opening a link signs the user in, so each works once.
+// Takes a context, a Tx and the token hash; returns the user with the old and new email, pgx.ErrNoRows if the token is
+// unknown, expired, used, or for an address that's verified or the user no longer wants, or the database error (23505 on
+// users_email_key if another account took the address since it was asked for).
+// The DELETE locks the row, so a concurrent reuse matches nothing. Expired tokens that are never used are deleted by PruneTokens.
+func dbUseVerificationToken(ctx context.Context, tx pgx.Tx, tokenHash string) (verifiedUser, error) {
+	var v verifiedUser
+	err := tx.QueryRow(ctx, `
+	WITH t AS (
+		DELETE FROM email_verification_tokens
+		WHERE token_hash = @token_hash AND expires_at > now()
+		RETURNING user_id, email
+	)
+	UPDATE users u SET email = t.email, email_verified = true, pending_email = NULL
+	FROM t
+	WHERE u.user_id = t.user_id
+	AND (lower(t.email) = lower(u.pending_email) OR (lower(t.email) = lower(u.email) AND NOT u.email_verified))
+	RETURNING u.user_id, u.user_role, old.email, new.email
+	`, pgx.NamedArgs{"token_hash": tokenHash}).Scan(&v.userID, &v.userRole, &v.oldEmail, &v.email)
+	if err != nil {
+		return v, err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM email_verification_tokens WHERE user_id = @user_id`, pgx.NamedArgs{"user_id": v.userID})
+	return v, err
+}
+
+// dbPruneTokens deletes expired reset and verification tokens, which no link can use any more, and refresh tokens that
+// expired over 30 days ago, so no table grows forever. Refresh tokens are kept a month past expiry because dbGetSeenIPs and
+// dbHasDevice read them: a user back within a month of their last session still counts as a known IP and device.
 func dbPruneTokens() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := db.Pool.Exec(ctx, `DELETE FROM password_reset_tokens WHERE expires_at < now()`); err != nil {
+		return err
+	}
+	if _, err := db.Pool.Exec(ctx, `DELETE FROM email_verification_tokens WHERE expires_at < now()`); err != nil {
 		return err
 	}
 	_, err := db.Pool.Exec(ctx, `DELETE FROM refresh_tokens WHERE expires_at < now() - interval '30 days'`)
@@ -116,12 +152,13 @@ func dbInsertRefreshToken(ctx context.Context, q db.Querier, refreshToken Refres
 	return pgx.CollectOneRow(rows, pgx.RowToStructByName[RefreshTokenRow])
 }
 
-// dbGetUserPasswordHashFromEmail fetches a user's ID, role and password hash by email, ignoring case. Takes a context and email;
-// returns a User with only those fields set, a nil hash if no password is set, or pgx.ErrNoRows if no user has that email.
+// dbGetUserPasswordHashFromEmail fetches a user's ID, role, password hash and whether their email is verified, by email,
+// ignoring case. Takes a context and email; returns a User with only those fields set, a nil hash if no password is set,
+// or pgx.ErrNoRows if no user has that email.
 func dbGetUserPasswordHashFromEmail(ctx context.Context, email string) (user.User, error) {
 	rows, _ := db.Pool.Query(ctx, `
 	SELECT
-	user_id, user_role, hashed_password
+	user_id, user_role, hashed_password, email_verified
 	FROM users
 	WHERE lower(email) = lower(@email)
 	`, pgx.NamedArgs{
@@ -144,7 +181,7 @@ func dbGetSeenIPs(ctx context.Context, userID string) ([]string, error) {
 }
 
 // dbHasDevice reports whether the device has been issued a refresh token.
-// Takes a context, user ID and device hash (HashRefreshToken of the device_id cookie); returns whether it was seen, or the database error.
+// Takes a context, user ID and device hash (HashToken of the device_id cookie); returns whether it was seen, or the database error.
 func dbHasDevice(ctx context.Context, userID string, deviceHash string) (bool, error) {
 	var seen bool
 	err := db.Pool.QueryRow(ctx, `

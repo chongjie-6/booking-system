@@ -31,10 +31,12 @@ import SeatPicker from "@/app/sessions/[eventID]/page";
 import Sessions from "@/app/sessions/page";
 import { useTitle, type Entry } from "@/lib/routes";
 
-// A reset email links to /#reset=<token>. Read it once, then drop it from the address bar and history.
-const resetToken =
-  new URLSearchParams(location.hash.slice(1)).get("reset") ?? undefined;
-if (resetToken)
+// Reset and verification emails link to /#reset=<token> and /#verify=<token>. Read the token once, then drop it from
+// the address bar and history.
+const hash = new URLSearchParams(location.hash.slice(1));
+const linkMode = hash.has("verify") ? "verify" : hash.has("reset") ? "reset" : undefined;
+const linkToken = linkMode && hash.get(linkMode)!;
+if (linkMode)
   history.replaceState(null, "", location.pathname + location.search);
 
 export default function App() {
@@ -42,7 +44,7 @@ export default function App() {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const entry = location.state as Entry | null;
-  const [signingIn, setSigningIn] = useState(!!resetToken);
+  const [signingIn, setSigningIn] = useState(!!linkMode);
   const [drawerOpens, setDrawerOpens] = useState(0);
   // undefined while loading, null if it failed
   const [movies, setMovies] = useState<Movie[] | null>();
@@ -171,13 +173,15 @@ export default function App() {
         )}
       </header>
 
-      {user === null && (
+      {/* A verification link also opens for someone signed in, e.g. after changing their email. */}
+      {(user === null || linkMode === "verify") && (
         <Drawer open={signingIn} onClose={() => setSigningIn(false)}>
-          {/* Remounted on each open so it starts on sign in; not on close, so it doesn't change mid slide-out. */}
+          {/* Remounted on each open so it starts on sign in; not on close, so it doesn't change mid slide-out.
+              Only the first open, from the emailed link, starts on the link's form. */}
           <Auth
             key={drawerOpens}
-            mode={resetToken ? "reset" : "login"}
-            resetToken={resetToken}
+            mode={(drawerOpens === 0 && linkMode) || "login"}
+            token={linkToken}
             onSignedIn={(u) => {
               setUser(u);
               setSigningIn(false);

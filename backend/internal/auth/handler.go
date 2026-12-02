@@ -3,7 +3,6 @@ package auth
 import (
 	"booking-system/internal/user"
 	"booking-system/pkg/auth"
-	"booking-system/pkg/db"
 	"booking-system/pkg/middleware"
 	"booking-system/pkg/response"
 	"errors"
@@ -51,8 +50,8 @@ func Ping(w http.ResponseWriter, r *http.Request) {
 	response.Ok(w, map[string]string{"message": "pong"}, nil)
 }
 
-// Register creates an account from a CreateUserRequest JSON body and signs the user in.
-// Takes the request; responds 201 with the new user and sets auth cookies, or 400/409/500 on error.
+// Register creates an account from a CreateUserRequest JSON body and emails a link to verify it. The user is signed in
+// when they open the link (see VerifyEmail). Takes the request; responds 201 with the new user, or 400/409/500 on error.
 func Register(w http.ResponseWriter, r *http.Request) {
 	var req user.CreateUserRequest
 	if err := response.Bind(r, &req); err != nil {
@@ -68,14 +67,10 @@ func Register(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, response.ErrInternalServerError)
 		return
 	}
-
-	tokens, err := issueUserTokens(r.Context(), db.Pool, newUser.UserID, newUser.UserRole, clientFrom(r))
-	if err != nil {
-		log.Printf("create user: %v", err)
-		response.Error(w, response.NewError(http.StatusInternalServerError, "Your account was created, but we couldn't sign you in. Please sign in."))
-		return
+	// The account exists either way; if this fails, signing in sends another link.
+	if err := SendVerificationEmailService(r.Context(), newUser.UserID, newUser.Email); err != nil {
+		log.Printf("queue verification email: %v", err)
 	}
-	setAuthCookies(w, tokens)
 	response.Created(w, newUser)
 }
 
@@ -144,9 +139,9 @@ func ChangePassword(w http.ResponseWriter, r *http.Request) {
 	response.Ok(w, nil, nil)
 }
 
-// ChangeEmail changes the signed-in user's email from a ChangeEmailRequest body, once their password checks out, and
-// tells the old address. Takes the request (with "user" set by middleware.Auth); responds 200 with the updated user, or
-// 400, 403 wrong password, 409 email taken, 500.
+// ChangeEmail starts changing the signed-in user's email from a ChangeEmailRequest body, once their password checks out,
+// by emailing a link to the new address; opening it makes the change. Takes the request (with "user" set by
+// middleware.Auth); responds 200 with the user and their pendingEmail, or 400, 403 wrong password, 409 email taken, 500.
 func ChangeEmail(w http.ResponseWriter, r *http.Request) {
 	var req ChangeEmailRequest
 	if err := response.Bind(r, &req); err != nil {
@@ -250,12 +245,43 @@ func Login(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, response.ErrUnauthorized)
 		return
 	}
+	if errors.Is(err, ErrEmailNotVerified) {
+		response.Error(w, response.NewError(http.StatusForbidden, "Verify your email to sign in. We've sent you a new link."))
+		return
+	}
 	if err != nil {
 		log.Printf("login: %v", err)
 		response.Error(w, response.ErrInternalServerError)
 		return
 	}
 
+	setAuthCookies(w, tokens)
+	response.Ok(w, nil, nil)
+}
+
+// VerifyEmail verifies the email, or makes a pending change, and signs the user in from a VerifyEmailRequest body, sent
+// by the page an emailed /#verify= link opens. Takes the request; responds 200 with auth cookies, 400 if the link is
+// invalid, expired or used, 409 if another account took the pending address first, or 500.
+func VerifyEmail(w http.ResponseWriter, r *http.Request) {
+	var req VerifyEmailRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	tokens, err := VerifyEmailService(r.Context(), req.Token, clientFrom(r))
+	if errors.Is(err, ErrVerifyTokenInvalid) {
+		response.Error(w, response.NewError(http.StatusBadRequest, "This link is invalid, used or expired. Sign in and we'll send you a new one."))
+		return
+	}
+	if errors.Is(err, user.ErrEmailTaken) {
+		response.Error(w, response.NewError(http.StatusConflict, "Another account started using this email after you asked to change to it, so your email hasn't changed."))
+		return
+	}
+	if err != nil {
+		log.Printf("verify email: %v", err)
+		response.Error(w, response.ErrInternalServerError)
+		return
+	}
 	setAuthCookies(w, tokens)
 	response.Ok(w, nil, nil)
 }

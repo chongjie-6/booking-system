@@ -1,4 +1,4 @@
-export type User = { userID: string; userRole: string; firstName: string; lastName: string; email: string }
+export type User = { userID: string; userRole: string; firstName: string; lastName: string; email: string; pendingEmail?: string | null }
 
 export class ApiError extends Error {
   status: number

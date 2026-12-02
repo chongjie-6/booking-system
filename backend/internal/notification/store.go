@@ -17,6 +17,16 @@ func dbInsertResetToken(ctx context.Context, tokenHash string, userID string, ex
 	return err
 }
 
+// dbInsertVerificationToken saves an email verification token's hash with the address it's sent to. Takes a context, the
+// hash, user ID, email and expiry; returns the database error, if any.
+func dbInsertVerificationToken(ctx context.Context, tokenHash, userID, email string, expiresAt time.Time) error {
+	_, err := db.Pool.Exec(ctx, `
+	INSERT INTO email_verification_tokens (token_hash, user_id, email, expires_at)
+	VALUES (@token_hash, @user_id, @email, @expires_at)
+	`, pgx.NamedArgs{"token_hash": tokenHash, "user_id": userID, "email": email, "expires_at": expiresAt})
+	return err
+}
+
 // ticket is what a booking's emails show. When is on the cinema's clock, e.g. "Tue 18 Nov, 7:00 pm".
 type ticket struct {
 	Title      string

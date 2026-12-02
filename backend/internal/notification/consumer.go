@@ -15,9 +15,10 @@ func Consume(ctx context.Context) {
 		bookingConfirmed:   sendBookingConfirmedEmail,
 		showingCancelled:   sendShowingCancelledEmail,
 		emailChanged:       sendEmailChangedEmail,
+		emailVerification:  sendEmailVerificationEmail,
 	}
 	// Without email there's nothing to send, so events are dropped rather than retried into the dead-letter topic, and no
-	// reset tokens are made for links that never go out. They're still read, so they don't all go out once email is set up.
+	// reset or verification tokens are made for links that never go out. They're still read, so they don't all go out once email is set up.
 	if !email.Enabled() {
 		for t := range handlers {
 			handlers[t] = func(context.Context, []byte) error { return nil }

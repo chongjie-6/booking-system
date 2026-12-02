@@ -189,12 +189,17 @@ function Details({ user, onUpdated }: { user: User; onUpdated: (u: User) => void
   );
 }
 
-// Changing the email needs the password, and the old address is told, so a stolen session can't quietly take the account.
+// Changing the email needs the password and only happens once a link sent to the new address is opened, so a typo can't
+// lock the user out. The old address is told then, so a stolen session can't quietly take the account.
 function Email({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }) {
   const { busy, error, notice, run } = useForm({
     403: "Your current password is wrong.",
     409: "That email is already used by another account.",
   });
+  // Shown until the link is opened, after a reload too.
+  const pending = user.pendingEmail
+    ? `We've sent a link to ${user.pendingEmail}. Your email changes when you open it; until then, sign in with ${user.email}.`
+    : "";
 
   return (
     <form
@@ -205,7 +210,7 @@ function Email({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }
           if (f.email.trim().toLowerCase() === user.email.toLowerCase()) return "That's already your email.";
           onUpdated(await api.post<User>("/auth/email", { email: f.email.trim(), currentPassword: f.currentPassword }));
           password.value = "";
-          return `Email changed. We've let ${user.email} know.`;
+          return "";
         });
       }}
     >
@@ -214,7 +219,7 @@ function Email({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }
         <Field label="Email" name="email" type="email" required defaultValue={user.email} autoComplete="email" />
         <Field label="Current password" name="currentPassword" type="password" required autoComplete="current-password" />
       </div>
-      <Status error={error} notice={notice} />
+      <Status error={error} notice={notice || pending} />
       <button className="primary" disabled={busy}>
         {busy ? "Saving…" : "Change email"}
       </button>

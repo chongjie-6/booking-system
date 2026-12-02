@@ -25,10 +25,14 @@ const (
 	bookingConfirmed   = "bookingConfirmed"
 	showingCancelled   = "showingCancelled"
 	emailChanged       = "emailChanged"
+	emailVerification  = "emailVerification"
 )
 
 // resetTTL is how long a password reset link works, counted from when the email is sent.
 const resetTTL = time.Hour
+
+// verifyTTL is how long an email verification link works, counted from when the email is sent.
+const verifyTTL = 24 * time.Hour
 
 // templateFS holds the email bodies, embedded in the binary so the templates folder isn't needed at runtime.
 //
@@ -75,6 +79,13 @@ func SendShowingCancelledNotification(ctx context.Context, q db.Querier, userID,
 // transaction that changes it. Takes a context, querier, user ID and the old address; returns the insert error.
 func SendEmailChangedNotification(ctx context.Context, q db.Querier, userID, oldEmail string) error {
 	return outbox.Enqueue(ctx, q, mq.NotificationsTopic, userID, event{Type: emailChanged, UserID: userID, Email: oldEmail})
+}
+
+// SendEmailVerificationNotification saves an event to send a verification link to the user's email, or the pending
+// email they're changing to. Pass the transaction that sets it, so the email is only sent if it commits. Takes a
+// context, querier, user ID and the address; returns the insert error.
+func SendEmailVerificationNotification(ctx context.Context, q db.Querier, userID, address string) error {
+	return outbox.Enqueue(ctx, q, mq.NotificationsTopic, userID, event{Type: emailVerification, UserID: userID, Email: address})
 }
 
 // ticketData is what the booking emails' templates show.
@@ -164,7 +175,7 @@ func sendPasswordResetEmail(ctx context.Context, b []byte) error {
 		return err
 	}
 	token := rand.Text()
-	if err := dbInsertResetToken(ctx, auth.HashRefreshToken(token), u.UserID, time.Now().Add(resetTTL)); err != nil {
+	if err := dbInsertResetToken(ctx, auth.HashToken(token), u.UserID, time.Now().Add(resetTTL)); err != nil {
 		return err
 	}
 	// ALLOWED_ORIGINS is the one frontend origin. The token goes in the fragment, which browsers never send to a server.
@@ -174,6 +185,42 @@ func sendPasswordResetEmail(ctx context.Context, b []byte) error {
 		return err
 	}
 	return email.Send(ctx, u.Email, "Reset your password", body.String())
+}
+
+// sendEmailVerificationEmail makes a verification token and emails a link to the frontend with it to the event's address.
+// Like the reset token, it's made here so the raw token never sits in the outbox or Kafka, and a retry makes another.
+// Takes a context and the event's JSON; returns the decode, user lookup, insert, template or send error.
+func sendEmailVerificationEmail(ctx context.Context, b []byte) error {
+	var e event
+	if err := json.Unmarshal(b, &e); err != nil {
+		return err
+	}
+	u, err := user.GetUserService(ctx, e.UserID)
+	if err != nil {
+		return err
+	}
+	// Send only to the user's unverified email or their pending one, as the user now has it; a link to anything else
+	// couldn't be used, e.g. once a link opened since this was queued verified it, or a newer change replaced it.
+	var to string
+	switch {
+	case strings.EqualFold(e.Email, u.Email) && !u.EmailVerified:
+		to = u.Email
+	case u.PendingEmail != nil && strings.EqualFold(e.Email, *u.PendingEmail):
+		to = *u.PendingEmail
+	default:
+		return nil
+	}
+	token := rand.Text()
+	if err := dbInsertVerificationToken(ctx, auth.HashToken(token), u.UserID, to, time.Now().Add(verifyTTL)); err != nil {
+		return err
+	}
+	// The token goes in the fragment, like the reset link's, so it never reaches a server log.
+	data := struct{ FirstName, Link string }{u.FirstName, os.Getenv("ALLOWED_ORIGINS") + "/#verify=" + token}
+	var body strings.Builder
+	if err := templates.ExecuteTemplate(&body, "email_verification.html", data); err != nil {
+		return err
+	}
+	return email.Send(ctx, to, "Verify your email address", body.String())
 }
 
 // sendSuspiciousActivityEmail emails the user about a login from a new device or network.

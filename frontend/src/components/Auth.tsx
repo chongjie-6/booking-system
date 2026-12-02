@@ -1,23 +1,25 @@
 import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { api, ApiError, type User } from "@/lib/api";
 
-export type AuthMode = "login" | "register" | "forgot" | "reset";
+export type AuthMode = "login" | "register" | "forgot" | "reset" | "verify";
 
 const copy: Record<AuthMode, { title: string; submit: string }> = {
   login: { title: "Sign in", submit: "Sign in" },
   register: { title: "Create an account", submit: "Create account" },
   forgot: { title: "Reset your password", submit: "Email me a link" },
   reset: { title: "Choose a new password", submit: "Save password" },
+  verify: { title: "Verify your email", submit: "Verify and sign in" },
 };
 
-// Sign in, register, and both halves of a password reset. resetToken comes from the emailed link.
+// Sign in, register, both halves of a password reset, and email verification. token comes from the emailed link.
+// Verifying waits for a click rather than running on load, so a mail scanner that opens links can't use it up.
 export function Auth({
   mode: startMode = "login",
-  resetToken,
+  token,
   onSignedIn,
 }: {
   mode?: AuthMode;
-  resetToken?: string;
+  token?: string;
   onSignedIn: (user: User) => void;
 }) {
   const [mode, setMode] = useState(startMode);
@@ -46,16 +48,19 @@ export function Auth({
         await api.post("/auth/login", { email: f.email, password: f.password });
         onSignedIn(await api.get<User>("/user"));
       } else if (mode === "register") {
-        onSignedIn(
-          await api.post<User>("/auth/register", f),
-        );
+        const u = await api.post<User>("/auth/register", f);
+        switchTo("login");
+        setNotice(`We've sent a link to ${u.email}. Open it to finish signing up.`);
+      } else if (mode === "verify") {
+        await api.post("/auth/email/verify", { token });
+        onSignedIn(await api.get<User>("/user"));
       } else if (mode === "forgot") {
         await api.post("/auth/password/forgot", { email: f.email });
         setNotice(
           "If that email has an account, we've sent it a link to reset the password.",
         );
       } else {
-        await api.post("/auth/password/reset", { token: resetToken, newPassword: f.newPassword });
+        await api.post("/auth/password/reset", { token, newPassword: f.newPassword });
         switchTo("login");
         setNotice("Password changed. Sign in with your new password.");
       }
@@ -98,7 +103,7 @@ export function Auth({
         </div>
       )}
       <div className="group">
-        {mode !== "reset" && (
+        {mode !== "reset" && mode !== "verify" && (
           <Field
             label="Email"
             name="email"

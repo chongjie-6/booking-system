@@ -5,6 +5,7 @@ import (
 	"booking-system/internal/user"
 	"booking-system/pkg/auth"
 	"booking-system/pkg/db"
+	"booking-system/pkg/email"
 	"booking-system/pkg/geoip"
 	"booking-system/pkg/rdb"
 	"context"
@@ -26,10 +27,12 @@ var (
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrWrongPassword      = errors.New("current password is incorrect")
 	ErrResetTokenInvalid  = errors.New("reset token is unknown, expired or used")
+	ErrVerifyTokenInvalid = errors.New("verification token is unknown, expired, used or for an old address")
+	ErrEmailNotVerified   = errors.New("email is not verified")
 	ErrUpcomingBookings   = errors.New("user has upcoming bookings")
 )
 
-// PruneTokens deletes expired reset tokens and long-expired refresh tokens at startup and then daily until ctx is cancelled.
+// PruneTokens deletes expired reset and verification tokens and long-expired refresh tokens at startup and then daily until ctx is cancelled.
 // Running at startup means a deploy more often than daily can't stop it ever running. The Redis lock means one instance
 // prunes per day; if Redis is down every instance prunes, which is safe since the delete is idempotent.
 func PruneTokens(ctx context.Context) {
@@ -67,7 +70,7 @@ func ForgotPasswordService(ctx context.Context, email string) error {
 // Takes a context and request; returns ErrResetTokenInvalid if the token is unknown, expired or used, or the database error.
 func ResetPasswordService(ctx context.Context, req ResetPasswordRequest) error {
 	return pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
-		userID, err := dbUseResetToken(ctx, tx, auth.HashRefreshToken(req.Token))
+		userID, err := dbUseResetToken(ctx, tx, auth.HashToken(req.Token))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrResetTokenInvalid
 		}
@@ -108,24 +111,24 @@ func checkPassword(ctx context.Context, userID, password string) (user.User, err
 	return u, err
 }
 
-// ChangeEmailService checks the current password, then changes the email and queues a notice to the old address, in one
-// transaction. Without both, a stolen session could move the account, and its password resets, to another inbox
-// unnoticed. Takes a context, the signed-in user and request; returns the updated user, ErrWrongPassword,
-// user.ErrEmailTaken, or the database error.
+// ChangeEmailService checks the current password, then saves the new address as pending and queues a link to it, in one
+// transaction. The email only changes, and the old address is told, once the link is opened (see VerifyEmailService), so
+// a mistyped address can't lock the user out. Without the password and the notice, a stolen session could move the
+// account, and its password resets, to another inbox unnoticed. Takes a context, the signed-in user and request; returns
+// the user with the pending email set, ErrWrongPassword, user.ErrEmailTaken, or the database error.
 func ChangeEmailService(ctx context.Context, u *auth.UserInfo, req ChangeEmailRequest) (user.User, error) {
-	current, err := checkPassword(ctx, u.UserID, req.CurrentPassword)
-	if err != nil {
+	if _, err := checkPassword(ctx, u.UserID, req.CurrentPassword); err != nil {
 		return user.User{}, err
 	}
 	var updated user.User
-	err = pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
 		var err error
-		if updated, err = dbSetEmail(ctx, tx, u.UserID, req.Email); err != nil || strings.EqualFold(current.Email, req.Email) {
+		if updated, err = dbSetPendingEmail(ctx, tx, u.UserID, req.Email); err != nil {
 			return err
 		}
-		return notification.SendEmailChangedNotification(ctx, tx, u.UserID, current.Email)
+		return notification.SendEmailVerificationNotification(ctx, tx, u.UserID, req.Email)
 	})
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "users_email_key" {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return user.User{}, user.ErrEmailTaken
 	}
 	return updated, err
@@ -185,7 +188,7 @@ func issueUserTokens(ctx context.Context, q db.Querier, userID string, userRole 
 		return authTokens{}, ErrBadToken
 	}
 
-	deviceHash, refreshHash := auth.HashRefreshToken(deviceID), auth.HashRefreshToken(refresh)
+	deviceHash, refreshHash := auth.HashToken(deviceID), auth.HashToken(refresh)
 	row := RefreshTokenRow{TokenHash: refreshHash, UserID: userID, UserRole: userRole, ExpiresAt: refreshExp, IsRevoked: false, UserAgent: &client.userAgent, IPAddress: &client.ip, DeviceHash: &deviceHash}
 	if _, err := dbInsertRefreshToken(ctx, q, row); err != nil {
 		return authTokens{}, err
@@ -199,7 +202,7 @@ func issueUserTokens(ctx context.Context, q db.Querier, userID string, userRole 
 func RotateRefreshTokenService(ctx context.Context, refreshToken string, client clientInfo) (authTokens, error) {
 	var tokens authTokens
 	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
-		old, err := dbRevokeRefreshToken(ctx, tx, auth.HashRefreshToken(refreshToken))
+		old, err := dbRevokeRefreshToken(ctx, tx, auth.HashToken(refreshToken))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrRefreshExpired
 		}
@@ -216,7 +219,7 @@ func RotateRefreshTokenService(ctx context.Context, refreshToken string, client 
 // RevokeRefreshTokenService revokes a refresh token. Takes the request context and raw token;
 // returns nil if it was revoked or was already invalid, so logout can be repeated safely.
 func RevokeRefreshTokenService(ctx context.Context, refreshToken string) error {
-	_, err := dbRevokeRefreshToken(ctx, db.Pool, auth.HashRefreshToken(refreshToken))
+	_, err := dbRevokeRefreshToken(ctx, db.Pool, auth.HashToken(refreshToken))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -226,7 +229,8 @@ func RevokeRefreshTokenService(ctx context.Context, refreshToken string) error {
 // LoginUserService checks the email and password, then issues tokens. If the device is new to the user, or the IP is
 // on a network and in a country they haven't used (see isKnownIP), it also sends a suspicious-activity notification in the background.
 // Takes the request context, LoginRequest and client; returns (tokens, nil) for setAuthCookies, ErrInvalidCredentials for an unknown
-// email, an account with no password, or a wrong password, or the database error.
+// email, an account with no password, or a wrong password, ErrEmailNotVerified once the password checks out but the email
+// doesn't, or the database error.
 func LoginUserService(ctx context.Context, loginRequest LoginRequest, client clientInfo) (authTokens, error) {
 	u, err := dbGetUserPasswordHashFromEmail(ctx, loginRequest.Email)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -247,11 +251,20 @@ func LoginUserService(ctx context.Context, loginRequest LoginRequest, client cli
 		return authTokens{}, err
 	}
 
+	// Without email there's no way to verify, so the check waits until email is set up. Each blocked sign-in sends a fresh
+	// link, which stands in for a resend button: only someone with the password can ask, and the login limiter caps it.
+	if !u.EmailVerified && email.Enabled() {
+		if err := SendVerificationEmailService(ctx, u.UserID, loginRequest.Email); err != nil {
+			return authTokens{}, err
+		}
+		return authTokens{}, ErrEmailNotVerified
+	}
+
 	// Alert the user when they log in from a device or network they haven't used before.
 	// A new device alerts anyway, so the IP history is only checked for a known one.
 	known := false
 	if client.deviceID != "" {
-		if known, err = dbHasDevice(ctx, u.UserID, auth.HashRefreshToken(client.deviceID)); err != nil {
+		if known, err = dbHasDevice(ctx, u.UserID, auth.HashToken(client.deviceID)); err != nil {
 			return authTokens{}, err
 		}
 	}
@@ -271,6 +284,41 @@ func LoginUserService(ctx context.Context, loginRequest LoginRequest, client cli
 		return authTokens{}, err
 	}
 	return tokens, nil
+}
+
+// SendVerificationEmailService queues a link to verify the user's email. The notification consumer makes the token when
+// it sends the email, and sends nothing if the email is verified by then. Takes a context, user ID and their email;
+// returns the insert error.
+func SendVerificationEmailService(ctx context.Context, userID, address string) error {
+	return notification.SendEmailVerificationNotification(ctx, db.Pool, userID, address)
+}
+
+// VerifyEmailService uses up an emailed link's token, makes its address the user's verified email, tells the old address
+// if that changed it, and signs the user in, in one transaction. Takes a context, the raw token and client; returns
+// (tokens, nil) for setAuthCookies, ErrVerifyTokenInvalid if the token is unknown, expired, used or for an address the
+// user no longer has or wants, user.ErrEmailTaken if another account took a pending address first, or the database error.
+func VerifyEmailService(ctx context.Context, token string, client clientInfo) (authTokens, error) {
+	var tokens authTokens
+	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		v, err := dbUseVerificationToken(ctx, tx, auth.HashToken(token))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrVerifyTokenInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(v.oldEmail, v.email) {
+			if err := notification.SendEmailChangedNotification(ctx, tx, v.userID, v.oldEmail); err != nil {
+				return err
+			}
+		}
+		tokens, err = issueUserTokens(ctx, tx, v.userID, v.userRole, client)
+		return err
+	})
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "users_email_key" {
+		return authTokens{}, user.ErrEmailTaken
+	}
+	return tokens, err
 }
 
 // isKnownIP reports whether the user has been issued a token before on a nearby network or from the same country. Takes a context, user ID and IP; returns (known, err).

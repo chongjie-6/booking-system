@@ -198,9 +198,9 @@ func VerifyPassword(ctx context.Context, password, encodedHash string) error {
 	return nil
 }
 
-// HashRefreshToken hashes a refresh token with SHA-256; its high entropy makes a slow hash like argon2 unnecessary.
+// HashToken hashes a random token (refresh, reset, device ID) with SHA-256 for storage; its high entropy makes a slow hash like argon2 unnecessary.
 // Takes the raw token; returns the hex-encoded hash.
-func HashRefreshToken(token string) string {
+func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }

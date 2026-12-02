@@ -28,9 +28,19 @@ type ResetPasswordRequest struct {
 	NewPassword string `json:"newPassword" validate:"required,min=8,max=72"`
 }
 
+type VerifyEmailRequest struct {
+	Token string `json:"token" validate:"required"`
+}
+
 // clientInfo is what the handler reads off the request for the service: IP, user agent and device_id cookie ("" if missing).
 type clientInfo struct {
 	ip, userAgent, deviceID string
+}
+
+// verifiedUser is who a verification link signs in, with the email it verified and the one that replaced (the same if
+// it wasn't a change).
+type verifiedUser struct {
+	userID, userRole, oldEmail, email string
 }
 
 // authTokens holds the values setAuthCookies writes to the client.
