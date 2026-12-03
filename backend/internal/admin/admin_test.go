@@ -123,6 +123,23 @@ func TestShowings(t *testing.T) {
 		t.Fatalf("move showing onto another = %d, want 409", status)
 	}
 
+	// The showings run 10:00 and 13:30. 220 minutes would run the first into the second, so neither staff nor the TMDB
+	// filler can set it; 100 minutes fits.
+	film := movieRequest{Title: "Admin test", Genre: "Drama", RuntimeMinutes: 220, Rating: "M"}
+	if status, _ := call(UpdateMovie, http.MethodPut, movie, film); status != http.StatusConflict {
+		t.Fatalf("lengthen film into its next showing = %d, want 409", status)
+	}
+	if set, err := SetRuntime(ctx, movie, 220); set || err != nil {
+		t.Fatalf("SetRuntime into the next showing = %v, %v; want false", set, err)
+	}
+	if set, err := SetRuntime(ctx, movie, 100); !set || err != nil {
+		t.Fatalf("SetRuntime that fits = %v, %v; want true", set, err)
+	}
+	film.RuntimeMinutes = 90
+	if status, _ := call(UpdateMovie, http.MethodPut, movie, film); status != http.StatusOK {
+		t.Fatalf("shorten film = %d, want 200", status)
+	}
+
 	seat := one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', 1) RETURNING seat_id`, room)
 	booking := one(`INSERT INTO bookings (event_id, user_id) VALUES ($1, $2) RETURNING booking_id`, first, user)
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents)

@@ -94,19 +94,19 @@ func dbUnfetchedMovies(ctx context.Context) (map[string]int, error) {
 	return ids, err
 }
 
-// dbSetTMDB saves a movie's TMDB details, keeping the seeded synopsis or runtime where TMDB has none.
-// Takes a context, the movie ID and the details; returns the database error.
+// dbSetTMDB saves a movie's TMDB details, keeping the seeded synopsis where TMDB has none. The runtime is set apart, by
+// admin.SetRuntime, since it can make showings clash. Takes a context, the movie ID and the details; returns the
+// database error.
 func dbSetTMDB(ctx context.Context, movieID string, m tmdbMovie) error {
 	_, err := db.Pool.Exec(ctx, `
 	UPDATE movies SET
 		synopsis = COALESCE(NULLIF(@overview::text, ''), synopsis),
-		runtime_minutes = COALESCE(NULLIF(@runtime::int, 0), runtime_minutes),
 		poster_path = @poster,
 		backdrop_path = @backdrop,
 		trailer_key = @trailer
 	WHERE movie_id = @movie_id
 	`, pgx.NamedArgs{
-		"overview": m.Overview, "runtime": m.Runtime, "poster": m.PosterPath,
+		"overview": m.Overview, "poster": m.PosterPath,
 		"backdrop": m.BackdropPath, "trailer": m.TrailerKey, "movie_id": movieID,
 	})
 	return err

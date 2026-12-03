@@ -18,6 +18,7 @@ var (
 	errCheckedIn     = response.NewError(http.StatusConflict, "That booking is already checked in.")
 	errHasShowings   = response.NewError(http.StatusConflict, "This film still has showings. Delete them first.")
 	errOverlap       = response.NewError(http.StatusConflict, "That screen is showing another film then.")
+	errRuntimeClash  = response.NewError(http.StatusConflict, "At that runtime, some of this film's showings would run into the next one or past closing. Move or delete them first.")
 	errTMDBIDInUse   = response.NewError(http.StatusConflict, "Another film already has that TMDB ID.")
 	errNoFormat      = response.NewError(http.StatusNotFound, "That format doesn't exist.")
 	errFormatInUse   = response.NewError(http.StatusConflict, "Showings use this format, so it can't be deleted.")

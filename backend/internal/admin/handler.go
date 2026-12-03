@@ -107,8 +107,8 @@ func CreateMovie(w http.ResponseWriter, r *http.Request) {
 	saveMovie(w, r, "")
 }
 
-// UpdateMovie replaces a film's details. Takes the film ID in the path and a movieRequest body;
-// responds 200, or 400, 404, 409 TMDB ID in use, 500.
+// UpdateMovie replaces a film's details. Takes the film ID in the path and a movieRequest body; responds 200, or 400,
+// 404, 409 TMDB ID in use or a new runtime its upcoming showings no longer fit, 500.
 func UpdateMovie(w http.ResponseWriter, r *http.Request) {
 	saveMovie(w, r, r.PathValue("id"))
 }
@@ -199,13 +199,26 @@ func CheckIn(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveMovie inserts (movieID "") or replaces a film from the request body and responds as CreateMovie or UpdateMovie.
+// A new runtime moves when the film's showings end, so it's refused if one would then clash (see fitsSchedule).
 func saveMovie(w http.ResponseWriter, r *http.Request, movieID string) {
 	var req movieRequest
 	if err := response.Bind(r, &req); err != nil {
 		response.Error(w, err)
 		return
 	}
-	id, err := dbSaveMovie(r.Context(), db.Pool, movieID, req)
+	ctx := r.Context()
+	var id string
+	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		if err := dbLockSchedule(ctx, tx); err != nil {
+			return err
+		}
+		var changed bool
+		var err error
+		if id, changed, err = dbSaveMovie(ctx, tx, movieID, req); err != nil || !changed {
+			return err
+		}
+		return filmFits(ctx, tx, id)
+	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "movies_tmdb_id_key" {
 		err = errTMDBIDInUse
 	} else if errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02" {
@@ -244,6 +257,9 @@ func saveEvent(w http.ResponseWriter, r *http.Request, eventID string) {
 	ctx := r.Context()
 	var id string
 	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		if err := dbLockSchedule(ctx, tx); err != nil {
+			return err
+		}
 		if eventID != "" {
 			booked, err := lockEvent(ctx, tx, eventID)
 			if err != nil {
@@ -253,27 +269,69 @@ func saveEvent(w http.ResponseWriter, r *http.Request, eventID string) {
 				return errHasBookings
 			}
 		}
-		overlaps, err := dbOverlaps(ctx, tx, eventID, req.MovieID, req.RoomID, req.StartsAt)
-		if err != nil {
-			return err
-		}
-		if overlaps {
-			return errOverlap
-		}
+		var err error
 		if id, err = dbSaveEvent(ctx, tx, eventID, req); err != nil {
 			return err
 		}
 		// Checked on the saved row, so an unknown film or screen fails as such first.
-		open, err := dbWithinHours(ctx, tx, id)
-		if err == nil && !open {
-			err = errClosed
-		}
-		return err
+		return fitsSchedule(ctx, tx, []string{id})
 	})
 	if code(err) == "23503" { // no such film, room or format
 		err = errBadRef
 	}
 	respond(w, eventID, id, err)
+}
+
+// fitsSchedule checks that each of the saved showings fits: no other showing on its screen overlaps it, and it runs
+// within its cinema's hours. Call it holding dbLockSchedule. Takes a context, transaction and the showings' IDs; returns
+// errOverlap, errClosed, or the database error.
+func fitsSchedule(ctx context.Context, tx pgx.Tx, eventIDs []string) error {
+	overlaps, err := dbOverlaps(ctx, tx, eventIDs)
+	if err != nil {
+		return err
+	}
+	if overlaps {
+		return errOverlap
+	}
+	open, err := dbWithinHours(ctx, tx, eventIDs)
+	if err == nil && !open {
+		err = errClosed
+	}
+	return err
+}
+
+// filmFits checks that each upcoming showing of a film still fits at the runtime saved for it. Call it holding
+// dbLockSchedule. Takes a context, transaction and film ID; returns errRuntimeClash or the database error.
+func filmFits(ctx context.Context, tx pgx.Tx, movieID string) error {
+	ids, err := dbUpcomingShowings(ctx, tx, movieID)
+	if err != nil {
+		return err
+	}
+	err = fitsSchedule(ctx, tx, ids)
+	if errors.Is(err, errOverlap) || errors.Is(err, errClosed) {
+		return errRuntimeClash
+	}
+	return err
+}
+
+// SetRuntime sets a film's runtime unless that would make one of its upcoming showings overlap another or run past
+// closing, for resource.FillFromTMDB. Takes a context, film ID and minutes; returns whether the film now has that
+// runtime, or the database error.
+func SetRuntime(ctx context.Context, movieID string, minutes int) (bool, error) {
+	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		if err := dbLockSchedule(ctx, tx); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE movies SET runtime_minutes = $2 WHERE movie_id = $1 AND runtime_minutes <> $2`, movieID, minutes)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return filmFits(ctx, tx, movieID)
+	})
+	if errors.Is(err, errRuntimeClash) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // lockEvent locks a showing until the transaction ends, which also holds off new bookings for it. Returns whether it has

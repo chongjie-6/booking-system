@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"booking-system/internal/admin"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,13 @@ func FillFromTMDB(ctx context.Context) {
 					// Saved with no details, so it isn't asked for again every minute; it keeps a drawn poster.
 					log.Printf("tmdb movie %d: not on TMDB, so it keeps its own details", tmdbID)
 					m, err = tmdbMovie{}, nil
+				}
+				// The runtime goes first, so if it fails the film is fetched again next minute.
+				if err == nil && m.Runtime > 0 {
+					var set bool
+					if set, err = admin.SetRuntime(ctx, movieID, m.Runtime); err == nil && !set {
+						log.Printf("tmdb movie %d: kept its runtime, since TMDB's %d minutes would make its showings clash", tmdbID, m.Runtime)
+					}
 				}
 				if err == nil {
 					err = dbSetTMDB(ctx, movieID, m)

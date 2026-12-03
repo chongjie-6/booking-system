@@ -80,13 +80,14 @@ func dbSetSurcharge(ctx context.Context, q db.Querier, seatType string, cents in
 }
 
 // dbSaveMovie inserts a film (movieID "") or replaces one. A changed TMDB ID clears the fetched details, so
-// resource.FillFromTMDB fetches them again. Takes a context, querier, film ID and request; returns the film's ID,
-// pgx.ErrNoRows if there's no such film, or the database error (23505 on movies_tmdb_id_key if the TMDB ID is taken).
-func dbSaveMovie(ctx context.Context, q db.Querier, movieID string, m movieRequest) (string, error) {
+// resource.FillFromTMDB fetches them again. Takes a transaction, film ID and request; returns the film's ID and whether
+// its runtime changed (always true for a new film), pgx.ErrNoRows if there's no such film, or the database error (23505
+// on movies_tmdb_id_key if the TMDB ID is taken).
+func dbSaveMovie(ctx context.Context, tx pgx.Tx, movieID string, m movieRequest) (string, bool, error) {
 	sql := `
 	INSERT INTO movies (title, genre, runtime_minutes, rating, synopsis, tmdb_id, featured)
 	VALUES (@title, @genre, @runtime, @rating, @synopsis, @tmdb_id, @featured)
-	RETURNING movie_id`
+	RETURNING movie_id, true`
 	if movieID != "" {
 		sql = `
 		UPDATE movies SET title = @title, genre = @genre, runtime_minutes = @runtime, rating = @rating,
@@ -95,13 +96,31 @@ func dbSaveMovie(ctx context.Context, q db.Querier, movieID string, m movieReque
 		backdrop_path = CASE WHEN tmdb_id IS DISTINCT FROM @tmdb_id THEN NULL ELSE backdrop_path END,
 		trailer_key = CASE WHEN tmdb_id IS DISTINCT FROM @tmdb_id THEN NULL ELSE trailer_key END
 		WHERE movie_id = @movie_id
-		RETURNING movie_id`
+		RETURNING movie_id, old.runtime_minutes <> new.runtime_minutes`
 	}
-	rows, _ := q.Query(ctx, sql, pgx.NamedArgs{
+	var id string
+	var runtimeChanged bool
+	err := tx.QueryRow(ctx, sql, pgx.NamedArgs{
 		"movie_id": movieID, "title": m.Title, "genre": m.Genre, "runtime": m.RuntimeMinutes, "rating": m.Rating,
 		"synopsis": m.Synopsis, "tmdb_id": m.TMDBID, "featured": m.Featured,
-	})
-	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+	}).Scan(&id, &runtimeChanged)
+	return id, runtimeChanged, err
+}
+
+// dbLockSchedule takes the lock that every change to when showings run holds until its transaction ends: adding or
+// moving a showing, and changing a film's runtime. Each checks for clashes and then writes, so two at once could each
+// pass their check and clash with the other; one at a time, each check sees the other's write.
+// ponytail: one lock for every screen, fine at the pace staff edit; lock per room if scheduling gets busy.
+func dbLockSchedule(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('schedule'))`)
+	return err
+}
+
+// dbUpcomingShowings lists the IDs of a film's showings that haven't started. Takes a context, querier and film ID;
+// returns the IDs or the database error.
+func dbUpcomingShowings(ctx context.Context, q db.Querier, movieID string) ([]string, error) {
+	rows, _ := q.Query(ctx, `SELECT event_id FROM events WHERE movie_id = $1 AND starts_at > now()`, movieID)
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // dbLockEvent locks a showing until the transaction ends, which also holds off new bookings for it (their foreign keys
@@ -122,41 +141,46 @@ func dbLockEvent(ctx context.Context, tx pgx.Tx, eventID string) (bool, error) {
 	return booked, err
 }
 
-// dbOverlaps reports whether the screen has another showing (not eventID, "" for a new one) that would still be running
-// when this film starts, or start before it ends. Takes a context, querier, event ID, film, room and start time.
-func dbOverlaps(ctx context.Context, q db.Querier, eventID, movieID, roomID string, startsAt time.Time) (bool, error) {
+// dbOverlaps reports whether any of the saved showings overlaps another showing on its screen, at each film's runtime.
+// Takes a context, querier and the showings' IDs; returns whether one does, or the database error.
+func dbOverlaps(ctx context.Context, q db.Querier, eventIDs []string) (bool, error) {
 	rows, _ := q.Query(ctx, `
 	SELECT EXISTS (
-		SELECT 1 FROM events e JOIN movies m ON m.movie_id = e.movie_id
-		WHERE e.room_id = @room_id AND e.event_id IS DISTINCT FROM NULLIF(@event_id, '')::uuid
-		AND e.starts_at < @starts_at::timestamptz
-			+ make_interval(mins => (SELECT runtime_minutes FROM movies WHERE movie_id = @movie_id))
-		AND @starts_at::timestamptz < e.starts_at + make_interval(mins => m.runtime_minutes)
+		SELECT 1
+		FROM events e JOIN movies m ON m.movie_id = e.movie_id
+		JOIN events o ON o.room_id = e.room_id AND o.event_id <> e.event_id
+		JOIN movies om ON om.movie_id = o.movie_id
+		WHERE e.event_id = ANY(@event_ids::uuid[])
+		AND o.starts_at < e.starts_at + make_interval(mins => m.runtime_minutes)
+		AND e.starts_at < o.starts_at + make_interval(mins => om.runtime_minutes)
 	)
-	`, pgx.NamedArgs{"event_id": eventID, "movie_id": movieID, "room_id": roomID, "starts_at": startsAt})
+	`, pgx.NamedArgs{"event_ids": eventIDs})
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
 }
 
-// dbWithinHours reports whether a showing runs entirely within its cinema's opening hours, on the cinema's clock: inside
-// the hours of the day it starts, or of the day before when those run past midnight. Takes a context, querier and event
-// ID; returns whether it fits, or the database error.
-func dbWithinHours(ctx context.Context, q db.Querier, eventID string) (bool, error) {
+// dbWithinHours reports whether every one of the saved showings runs entirely within its cinema's opening hours, on the
+// cinema's clock: inside the hours of the day it starts, or of the day before when those run past midnight. Takes a
+// context, querier and the showings' IDs; returns whether they all fit, or the database error.
+func dbWithinHours(ctx context.Context, q db.Querier, eventIDs []string) (bool, error) {
 	rows, _ := q.Query(ctx, `
-	SELECT EXISTS (
+	SELECT NOT EXISTS (
 		SELECT 1
 		FROM events e
 		JOIN movies m USING (movie_id)
 		JOIN rooms r ON r.room_id = e.room_id
 		JOIN cinemas c ON c.cinema_id = r.cinema_id
 		CROSS JOIN LATERAL (SELECT e.starts_at AT TIME ZONE c.time_zone AS starts) s
-		CROSS JOIN LATERAL unnest(ARRAY[s.starts::date - 1, s.starts::date]) AS d (day)
-		CROSS JOIN LATERAL cinema_hours_on(c.cinema_id, d.day) AS h
-		WHERE e.event_id = @event_id AND h.opens IS NOT NULL
-		AND s.starts >= d.day + h.opens
-		AND s.starts + make_interval(mins => m.runtime_minutes)
-			<= d.day + h.closes + CASE WHEN h.closes <= h.opens THEN interval '1 day' ELSE interval '0' END
+		WHERE e.event_id = ANY(@event_ids::uuid[]) AND NOT EXISTS (
+			SELECT 1
+			FROM unnest(ARRAY[s.starts::date - 1, s.starts::date]) AS d (day)
+			CROSS JOIN LATERAL cinema_hours_on(c.cinema_id, d.day) AS h
+			WHERE h.opens IS NOT NULL
+			AND s.starts >= d.day + h.opens
+			AND s.starts + make_interval(mins => m.runtime_minutes)
+				<= d.day + h.closes + CASE WHEN h.closes <= h.opens THEN interval '1 day' ELSE interval '0' END
+		)
 	)
-	`, pgx.NamedArgs{"event_id": eventID})
+	`, pgx.NamedArgs{"event_ids": eventIDs})
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
 }
 
