@@ -21,7 +21,7 @@ func Consume(ctx context.Context) {
 	// reset or verification tokens are made for links that never go out. They're still read, so they don't all go out once email is set up.
 	if !email.Enabled() {
 		for t := range handlers {
-			handlers[t] = func(context.Context, []byte) error { return nil }
+			handlers[t] = func(context.Context, string, []byte) error { return nil }
 		}
 	}
 	mq.Consume(ctx, "notification", mq.NotificationsTopic, handlers)

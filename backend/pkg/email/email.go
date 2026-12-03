@@ -33,9 +33,12 @@ func Connect() {
 func Enabled() bool { return client != nil }
 
 // Send emails an HTML body to one address. Call Connect first.
-// Takes a context (its deadline cancels the request), the recipient, a subject and the HTML body, already escaped
-// (render it with html/template); returns ErrNotConfigured if there's no client, otherwise the Resend error, if any.
-func Send(ctx context.Context, to string, subject string, html string) error {
+// Takes a context (its deadline cancels the request), an idempotency key, the recipient, a subject and the HTML body,
+// already escaped (render it with html/template); returns ErrNotConfigured if there's no client, otherwise the Resend
+// error, if any. Resend sends once per key: a retry with the same key within 24 hours, e.g. after a send that went
+// through but timed out here, isn't sent again. Pass "" for no key. A key reused with a different body is an error, so
+// only pass one for an email whose body is the same every time it's built.
+func Send(ctx context.Context, idempotencyKey, to, subject, html string) error {
 	if client == nil {
 		return ErrNotConfigured
 	}
@@ -46,6 +49,6 @@ func Send(ctx context.Context, to string, subject string, html string) error {
 		Html:    html,
 	}
 
-	_, err := client.Emails.SendWithContext(ctx, params)
+	_, err := client.Emails.SendWithOptions(ctx, params, &resend.SendEmailOptions{IdempotencyKey: idempotencyKey})
 	return err
 }

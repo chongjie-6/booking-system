@@ -101,7 +101,7 @@ func newTicketData(firstName, ref string, t ticket) ticketData {
 
 // sendBookingConfirmedEmail emails the user their tickets: film, time, cinema and screen, format, seats, total and
 // reference. Takes a context and the event's JSON; returns the decode, lookup, template or send error.
-func sendBookingConfirmedEmail(ctx context.Context, b []byte) error {
+func sendBookingConfirmedEmail(ctx context.Context, eventID string, b []byte) error {
 	var e event
 	if err := json.Unmarshal(b, &e); err != nil {
 		return err
@@ -118,12 +118,12 @@ func sendBookingConfirmedEmail(ctx context.Context, b []byte) error {
 	if err := templates.ExecuteTemplate(&body, "booking_confirmed.html", newTicketData(u.FirstName, e.Ref, t)); err != nil {
 		return err
 	}
-	return email.Send(ctx, u.Email, "Your tickets for "+t.Title, body.String())
+	return email.Send(ctx, eventID, u.Email, "Your tickets for "+t.Title, body.String())
 }
 
 // sendShowingCancelledEmail tells the user staff cancelled their showing and refunded them, from the ticket in the event.
 // Takes a context and the event's JSON; returns the decode, user lookup, template or send error.
-func sendShowingCancelledEmail(ctx context.Context, b []byte) error {
+func sendShowingCancelledEmail(ctx context.Context, eventID string, b []byte) error {
 	var e event
 	if err := json.Unmarshal(b, &e); err != nil {
 		return err
@@ -139,12 +139,12 @@ func sendShowingCancelledEmail(ctx context.Context, b []byte) error {
 	if err := templates.ExecuteTemplate(&body, "showing_cancelled.html", newTicketData(u.FirstName, e.Ref, *e.Ticket)); err != nil {
 		return err
 	}
-	return email.Send(ctx, u.Email, "Your session of "+e.Ticket.Title+" is cancelled", body.String())
+	return email.Send(ctx, eventID, u.Email, "Your session of "+e.Ticket.Title+" is cancelled", body.String())
 }
 
 // sendEmailChangedEmail tells the old address that the account now uses another, so a hijacked account doesn't go
 // unnoticed. Takes a context and the event's JSON; returns the decode, user lookup, template or send error.
-func sendEmailChangedEmail(ctx context.Context, b []byte) error {
+func sendEmailChangedEmail(ctx context.Context, eventID string, b []byte) error {
 	var e event
 	if err := json.Unmarshal(b, &e); err != nil {
 		return err
@@ -158,14 +158,14 @@ func sendEmailChangedEmail(ctx context.Context, b []byte) error {
 	if err := templates.ExecuteTemplate(&body, "email_changed.html", data); err != nil {
 		return err
 	}
-	return email.Send(ctx, e.Email, "Your email address was changed", body.String())
+	return email.Send(ctx, eventID, e.Email, "Your email address was changed", body.String())
 }
 
 // sendPasswordResetEmail makes a reset token and emails the user a link to the frontend with it.
 // The token is made here rather than when the event is queued, so the raw token never sits in the outbox or Kafka.
 // A retry makes another token; any of them works until one is used. Takes a context and the event's JSON;
 // returns the decode, user lookup, insert, template or send error.
-func sendPasswordResetEmail(ctx context.Context, b []byte) error {
+func sendPasswordResetEmail(ctx context.Context, _ string, b []byte) error {
 	var e event
 	if err := json.Unmarshal(b, &e); err != nil {
 		return err
@@ -184,13 +184,15 @@ func sendPasswordResetEmail(ctx context.Context, b []byte) error {
 	if err := templates.ExecuteTemplate(&body, "password_reset.html", data); err != nil {
 		return err
 	}
-	return email.Send(ctx, u.Email, "Reset your password", body.String())
+	// No idempotency key: a retry's new token changes the body, which Resend refuses under a reused key. A repeat
+	// email only means a second link that also works.
+	return email.Send(ctx, "", u.Email, "Reset your password", body.String())
 }
 
 // sendEmailVerificationEmail makes a verification token and emails a link to the frontend with it to the event's address.
 // Like the reset token, it's made here so the raw token never sits in the outbox or Kafka, and a retry makes another.
 // Takes a context and the event's JSON; returns the decode, user lookup, insert, template or send error.
-func sendEmailVerificationEmail(ctx context.Context, b []byte) error {
+func sendEmailVerificationEmail(ctx context.Context, _ string, b []byte) error {
 	var e event
 	if err := json.Unmarshal(b, &e); err != nil {
 		return err
@@ -220,12 +222,13 @@ func sendEmailVerificationEmail(ctx context.Context, b []byte) error {
 	if err := templates.ExecuteTemplate(&body, "email_verification.html", data); err != nil {
 		return err
 	}
-	return email.Send(ctx, to, "Verify your email address", body.String())
+	// No idempotency key, as for the reset email: each retry's token changes the body.
+	return email.Send(ctx, "", to, "Verify your email address", body.String())
 }
 
 // sendSuspiciousActivityEmail emails the user about a login from a new device or network.
 // Takes a context and the event's JSON; returns the decode, user lookup or send error.
-func sendSuspiciousActivityEmail(ctx context.Context, b []byte) error {
+func sendSuspiciousActivityEmail(ctx context.Context, eventID string, b []byte) error {
 	var e event
 	if err := json.Unmarshal(b, &e); err != nil {
 		return err
@@ -239,5 +242,5 @@ func sendSuspiciousActivityEmail(ctx context.Context, b []byte) error {
 	if err := templates.ExecuteTemplate(&body, "suspicious_activity.html", data); err != nil {
 		return err
 	}
-	return email.Send(ctx, u.Email, "New login to your account", body.String())
+	return email.Send(ctx, eventID, u.Email, "New login to your account", body.String())
 }

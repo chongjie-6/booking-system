@@ -23,8 +23,10 @@ var backoff = time.Second
 
 const backoffFactor = 10
 
-// Handler handles one event, given its raw JSON to decode. A returned error sends it through the retry topics, then dead-letters it.
-type Handler func(ctx context.Context, event []byte) error
+// Handler handles one event, given its ID and raw JSON to decode. The ID is the same on every delivery and retry of the
+// event ("" if the record has none), so a handler can use it to act once on an event it's given twice. A returned
+// error sends it through the retry topics, then dead-letters it.
+type Handler func(ctx context.Context, eventID string, event []byte) error
 
 // consumer holds what handle needs to route an event that fails.
 type consumer struct {
@@ -133,7 +135,7 @@ func (c consumer) handle(r *kgo.Record, stage int) {
 	// context.Background, not the shutdown context: shutdown waits for this event, so it shouldn't cut it short.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := h(ctx, r.Value)
+	err := h(ctx, eventID(r), r.Value)
 	if err == nil {
 		return
 	}
@@ -142,6 +144,17 @@ func (c consumer) handle(r *kgo.Record, stage int) {
 	} else {
 		c.forward(r, c.dlq, err)
 	}
+}
+
+// eventID returns r's event_id header: Debezium sets it to the outbox row's ID (see debezium/outbox.json), and forward
+// copies it onto retries. Returns "" if r has none.
+func eventID(r *kgo.Record) string {
+	for _, h := range r.Headers {
+		if h.Key == "event_id" {
+			return string(h.Value)
+		}
+	}
+	return ""
 }
 
 // forward copies r to topic with the reason in an "error" header, and waits for the write, since r's offset is committed
