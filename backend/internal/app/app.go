@@ -56,7 +56,15 @@ func Serve(ctx context.Context, h http.Handler) {
 	consumers.Go(func() { notification.Consume(sig) })
 	consumers.Go(func() { resource.FillFromTMDB(sig) })
 
-	srv := &http.Server{Addr: ":" + cmp.Or(os.Getenv("PORT"), "8080"), Handler: h}
+	// The timeouts stop a client holding a connection open by sending its request slowly or leaving it idle. There's no
+	// WriteTimeout: cancelling a booked showing refunds each booking while the request waits, which can take a while.
+	srv := &http.Server{
+		Addr:              ":" + cmp.Or(os.Getenv("PORT"), "8080"),
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 	go func() {
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server: %v", err)
