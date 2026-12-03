@@ -24,7 +24,7 @@ func Connect(ctx context.Context) {
 	})
 
 	if err := Client.Ping(ctx).Err(); err != nil {
-		log.Printf("redis unreachable, rate limiting disabled until it connects: %v", err)
+		log.Printf("redis unreachable, rate limits counted in process until it connects: %v", err)
 	}
 }
 

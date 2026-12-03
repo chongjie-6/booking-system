@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -87,7 +88,19 @@ type TokenBucket struct {
 	capacity       int
 	refillRate     float64
 	refillInterval float64 // in seconds
+
+	mu    sync.Mutex
+	local map[string]localBucket // allowLocal's buckets, used while Redis is unreachable
 }
+
+// localBucket is one key's bucket in this process: the tokens left, and when they were last refilled.
+type localBucket struct {
+	tokens float64
+	last   time.Time
+}
+
+// maxLocalKeys caps allowLocal's map, so a Redis outage during a flood of new IPs can't run the server out of memory.
+const maxLocalKeys = 100_000
 
 // NewTokenBucket creates a TokenBucket limiter; zero fields default to 10 tokens refilled at 1 per second.
 // Takes a TokenBucketConfig; returns the *TokenBucket.
@@ -107,7 +120,36 @@ func NewTokenBucket(cfg TokenBucketConfig) *TokenBucket {
 		capacity:       cfg.Capacity,
 		refillRate:     cfg.RefillRate,
 		refillInterval: cfg.RefillInterval.Seconds(),
+		local:          map[string]localBucket{},
 	}
+}
+
+// allowLocal is Allow without Redis: the same bucket, kept in this process's memory, so limits like the login one still
+// hold while Redis is down, though per instance rather than across them. Takes the key; returns whether the request is
+// allowed and the tokens left.
+// ponytail: a full map is cleared, refilling every bucket at once; evict idle buckets instead if outages ever see that.
+func (tb *TokenBucket) allowLocal(key string) (bool, float64) {
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	now := time.Now()
+	b, ok := tb.local[key]
+	if !ok {
+		if len(tb.local) >= maxLocalKeys {
+			clear(tb.local)
+		}
+		b = localBucket{tokens: float64(tb.capacity), last: now}
+	}
+	// Whole refills only, as in tokenBucketScript.
+	if refills := math.Floor(now.Sub(b.last).Seconds() / tb.refillInterval); refills > 0 {
+		b.tokens = min(float64(tb.capacity), b.tokens+refills*tb.refillRate)
+		b.last = b.last.Add(time.Duration(refills * tb.refillInterval * float64(time.Second)))
+	}
+	allowed := b.tokens >= 1
+	if allowed {
+		b.tokens--
+	}
+	tb.local[key] = b
+	return allowed, b.tokens
 }
 
 // Allow atomically takes one token from the key's bucket in Redis. Takes a context and the bucket key;
@@ -138,15 +180,16 @@ func NewBucket() *TokenBucket {
 	})
 }
 
-// RateLimiterMiddleware gives each keyFn(r) value its own bucket and responds 429 once it's empty; if Redis errors, the request is let through.
-// Takes the limiter, a key function (e.g. ClientIP) and the handler to wrap; returns the wrapped handler, which also sets X-RateLimit-* headers.
+// RateLimiterMiddleware gives each keyFn(r) value its own bucket and responds 429 once it's empty; if Redis errors, the
+// bucket is kept in this process instead (see allowLocal). Takes the limiter, a key function (e.g. ClientIP) and the
+// handler to wrap; returns the wrapped handler, which also sets X-RateLimit-* headers.
 func RateLimiterMiddleware(limiter *TokenBucket, keyFn func(*http.Request) string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		allowed, remaining, err := limiter.Allow(r.Context(), keyFn(r))
+		key := keyFn(r)
+		allowed, remaining, err := limiter.Allow(r.Context(), key)
 		if err != nil {
-			log.Printf("rate limiter skipped: %v", err)
-			next.ServeHTTP(w, r)
-			return
+			log.Printf("rate limiter counting in process: %v", err)
+			allowed, remaining = limiter.allowLocal(key)
 		}
 
 		h := w.Header()
