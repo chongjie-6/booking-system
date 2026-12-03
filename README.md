@@ -87,7 +87,7 @@ DATABASE_URL=postgres://booking:booking@localhost:5432/booking go test ./...
 
 ### Docker
 
-`backend/Dockerfile` and `frontend/Dockerfile` build the server and an nginx image that serves the app and forwards API paths to the backend. To run the whole stack, put `JWT_PRIVATE_KEY` (and any optional keys) in `backend/.env`, then:
+`backend/Dockerfile` and `frontend/Dockerfile` build the server and an nginx image that serves the app and forwards API paths to the backend. The nginx config also sets the page's security headers, including a CSP that names every origin the page loads from (Stripe, Google Fonts, TMDB, YouTube); add to it when the page starts loading from a new one. To run the whole stack, put `JWT_PRIVATE_KEY` (and any optional keys) in `backend/.env`, then:
 
 ```sh
 docker compose --profile app up -d --build
