@@ -66,8 +66,8 @@
     line-height: 1;
 
     &:hover {
-      border-color: var(--brass);
-      color: var(--brass);
+      border-color: var(--accent);
+      color: var(--accent);
     }
   }
 }

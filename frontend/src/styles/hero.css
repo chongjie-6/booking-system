@@ -4,7 +4,7 @@
   height: var(--hero-height);
   margin: 0 calc(50% - 50vw) 40px;
   overflow: hidden;
-  background: var(--curtain);
+  background: var(--surface);
 
   @media (max-width: 600px) {
     --hero-height: min(70svh, 520px);
@@ -44,7 +44,7 @@
     position: absolute;
     inset: 0;
     background:
-      linear-gradient(to top, var(--velvet), transparent 55%),
+      linear-gradient(to top, var(--bg), transparent 55%),
       linear-gradient(to right, rgb(0 0 0 / 0.7), transparent 65%);
   }
 
@@ -111,7 +111,7 @@
   align-items: center;
   gap: 12px;
   margin-bottom: 14px;
-  color: var(--brass);
+  color: var(--accent);
   font-size: 0.8125rem;
   font-weight: 700;
   text-transform: uppercase;

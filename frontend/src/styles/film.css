@@ -14,8 +14,8 @@
   margin: 0 calc(50% - 50vw);
   padding: 16px max(16px, 50vw - 504px) 24px;
   background:
-    linear-gradient(0deg, var(--velvet), transparent 55%),
-    linear-gradient(color-mix(in srgb, var(--velvet) 45%, transparent), color-mix(in srgb, var(--velvet) 45%, transparent)),
+    linear-gradient(0deg, var(--bg), transparent 55%),
+    linear-gradient(color-mix(in srgb, var(--bg) 45%, transparent), color-mix(in srgb, var(--bg) 45%, transparent)),
     var(--backdrop, none) center 25% / cover;
 
   .back {
@@ -37,8 +37,8 @@
   .rating {
     display: inline-block;
     margin-top: 8px;
-    background: var(--brass);
-    border-color: var(--brass);
+    background: var(--accent);
+    border-color: var(--accent);
     color: var(--ink);
   }
 
@@ -158,9 +158,9 @@
     width: 60px;
     height: 80px;
     padding: 0;
-    border: 1px solid var(--curtain);
+    border: 1px solid var(--surface);
     border-radius: 2px;
-    background: var(--curtain);
+    background: var(--surface);
     line-height: 1.3;
 
     &:hover {
@@ -211,14 +211,14 @@
     --format: #5ec8f2;
     display: grid;
     padding: 12px 16px 12px 28px;
-    border: 1px solid var(--curtain);
+    border: 1px solid var(--surface);
     border-radius: 4px;
-    background: linear-gradient(var(--format), var(--format)) 14px 14px / 3px calc(100% - 28px) no-repeat, var(--curtain);
+    background: linear-gradient(var(--format), var(--format)) 14px 14px / 3px calc(100% - 28px) no-repeat, var(--surface);
     color: inherit;
     text-decoration: none;
 
     &:hover {
-      border-color: var(--brass);
+      border-color: var(--accent);
     }
 
     &[data-format='IMAX'] {
@@ -230,7 +230,7 @@
     }
 
     &[data-format='4D'] {
-      --format: var(--brass);
+      --format: var(--accent);
     }
 
     b {

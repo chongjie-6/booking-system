@@ -29,9 +29,9 @@
   align-items: stretch;
   margin: 24px 0 40px;
   padding: 6px;
-  border: 1px solid var(--curtain);
+  border: 1px solid var(--surface);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--velvet) 92%, transparent);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(12px);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
 
@@ -52,7 +52,7 @@
     white-space: nowrap;
 
     &:hover:not(.primary) {
-      background: var(--curtain);
+      background: var(--surface);
     }
   }
 
@@ -67,10 +67,10 @@
 
   > .primary {
     padding: 0 28px;
-    background: var(--brass);
+    background: var(--accent);
 
     &:hover {
-      background: var(--brass-hover);
+      background: var(--accent-hover);
     }
   }
 
@@ -101,7 +101,7 @@
     margin-right: 6px;
     border: 0;
     border-radius: 50%;
-    background: var(--curtain);
+    background: var(--surface);
     color: var(--muted);
 
     &:hover {

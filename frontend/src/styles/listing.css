@@ -25,7 +25,7 @@
   grid-template-columns: 140px minmax(0, 1fr);
   gap: 28px;
   padding: 28px 0;
-  border-bottom: 1px solid var(--curtain);
+  border-bottom: 1px solid var(--surface);
 
   @media (max-width: 600px) {
     grid-template-columns: 84px minmax(0, 1fr);
@@ -54,7 +54,7 @@
     padding: 10px 16px;
     border: 1px solid transparent;
     border-radius: 2px;
-    background: var(--curtain);
+    background: var(--surface);
     color: inherit;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -62,7 +62,7 @@
   }
 
   a:hover {
-    border-color: var(--brass);
-    color: var(--brass);
+    border-color: var(--accent);
+    color: var(--accent);
   }
 }

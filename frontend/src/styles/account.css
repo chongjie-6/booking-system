@@ -33,5 +33,5 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 48px;
   padding-top: 40px;
-  border-top: 1px solid var(--curtain);
+  border-top: 1px solid var(--surface);
 }

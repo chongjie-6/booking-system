@@ -1,12 +1,12 @@
 :root {
-  --velvet: #0b0b0c;
-  --curtain: #1f1f22;
+  --bg: #0b0b0c;
+  --surface: #1f1f22;
   --line: #6e6e75;
   --seat-free: #8f8f96;
   --seat-hover: #b4b4ba;
   --seat-taken: #2a2a2e;
-  --brass: #ff6b2c;
-  --brass-hover: #ff8a55;
+  --accent: #ff6b2c;
+  --accent-hover: #ff8a55;
   --paper: #ecebe8;
   --muted: #a3a3a8;
   --grey: #bdbdc2;
@@ -24,7 +24,7 @@
   color-scheme: dark;
   font: 400 1rem/1.55 var(--sans);
   color: var(--paper);
-  background: var(--velvet);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -35,7 +35,7 @@
 body {
   margin: 0;
   min-height: 100svh;
-  background: var(--velvet);
+  background: var(--bg);
 }
 
 #root {
@@ -59,7 +59,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--brass);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 

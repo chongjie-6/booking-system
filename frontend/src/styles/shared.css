@@ -41,16 +41,16 @@ a.back {
   padding: 14px 24px;
   border: 0;
   border-radius: 2px;
-  background: var(--brass);
+  background: var(--accent);
   color: var(--ink);
   font-weight: 700;
 
   &:hover:not(:disabled) {
-    background: var(--brass-hover);
+    background: var(--accent-hover);
   }
 
   &:disabled {
-    background: var(--curtain);
+    background: var(--surface);
     color: var(--muted);
   }
 
@@ -68,8 +68,8 @@ a.back {
   font-weight: 700;
 
   &:hover {
-    border-color: var(--brass);
-    color: var(--brass);
+    border-color: var(--accent);
+    color: var(--accent);
   }
 }
 
@@ -143,7 +143,7 @@ a.back {
 }
 
 .hint {
-  color: var(--brass);
+  color: var(--accent);
   font-size: 0.875rem;
 }
 

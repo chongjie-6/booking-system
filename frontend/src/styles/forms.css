@@ -9,14 +9,14 @@
     padding: 12px 14px;
     border: 1px solid var(--line);
     border-radius: 2px;
-    background: var(--curtain);
+    background: var(--surface);
     color: var(--paper);
     font: inherit;
     font-weight: 400;
   }
 
   input:focus-visible {
-    border-color: var(--brass);
+    border-color: var(--accent);
     outline-offset: 0;
   }
 }
@@ -37,12 +37,12 @@
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 2px;
-  background: var(--curtain);
+  background: var(--surface);
   color: var(--paper);
   font: inherit;
 
   &:focus-visible {
-    border-color: var(--brass);
+    border-color: var(--accent);
     outline-offset: 0;
   }
 }
@@ -66,7 +66,7 @@
   input {
     width: 20px;
     height: 20px;
-    accent-color: var(--brass);
+    accent-color: var(--accent);
   }
 }
 
@@ -133,7 +133,7 @@
   gap: 10px;
   margin-top: 16px;
   padding-top: 28px;
-  border-top: 1px solid var(--curtain);
+  border-top: 1px solid var(--surface);
 
   p {
     margin: 0;
