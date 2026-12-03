@@ -196,13 +196,20 @@ func issueUserTokens(ctx context.Context, q db.Querier, userID string, userRole 
 	return authTokens{access: access, refresh: refresh, deviceID: deviceID}, nil
 }
 
+// reuseGrace is how long after a refresh token is rotated it can be sent again without counting as stolen: two tabs that
+// refresh at once both send it, and the second loses.
+const reuseGrace = 30 * time.Second
+
 // RotateRefreshTokenService revokes a refresh token and issues a new access + refresh pair in one transaction, so each token works once.
-// Takes the request context, raw refresh token and client; returns (tokens, nil) for setAuthCookies, ErrRefreshExpired if the token is
-// unknown, expired or already used, or the database error. Any error rolls back, leaving the old token as it was.
+// A token sent again over reuseGrace after it was rotated means someone else has a copy, so every session the user has is
+// revoked, the thief's included. Takes the request context, raw refresh token and client; returns (tokens, nil) for
+// setAuthCookies, ErrRefreshExpired if the token is unknown, expired or already used, or the database error. Any error
+// rolls back, leaving the old token as it was.
 func RotateRefreshTokenService(ctx context.Context, refreshToken string, client clientInfo) (authTokens, error) {
+	hash := auth.HashToken(refreshToken)
 	var tokens authTokens
 	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
-		old, err := dbRevokeRefreshToken(ctx, tx, auth.HashToken(refreshToken))
+		old, err := dbRevokeRefreshToken(ctx, tx, hash, true)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrRefreshExpired
 		}
@@ -213,13 +220,21 @@ func RotateRefreshTokenService(ctx context.Context, refreshToken string, client 
 		tokens, err = issueUserTokens(ctx, tx, old.UserID, old.UserRole, client)
 		return err
 	})
+	// Outside the transaction, which ErrRefreshExpired rolls back.
+	if errors.Is(err, ErrRefreshExpired) {
+		if userID, rerr := dbRevokeIfReused(ctx, db.Pool, hash, time.Now().Add(-reuseGrace)); rerr != nil {
+			log.Printf("refresh token reuse check: %v", rerr)
+		} else if userID != "" {
+			log.Printf("refresh token reused for user %s: revoked all their sessions", userID)
+		}
+	}
 	return tokens, err
 }
 
 // RevokeRefreshTokenService revokes a refresh token. Takes the request context and raw token;
 // returns nil if it was revoked or was already invalid, so logout can be repeated safely.
 func RevokeRefreshTokenService(ctx context.Context, refreshToken string) error {
-	_, err := dbRevokeRefreshToken(ctx, db.Pool, auth.HashToken(refreshToken))
+	_, err := dbRevokeRefreshToken(ctx, db.Pool, auth.HashToken(refreshToken), false)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

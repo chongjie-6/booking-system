@@ -4,6 +4,7 @@ import (
 	"booking-system/internal/user"
 	"booking-system/pkg/db"
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -106,13 +107,14 @@ func dbPruneTokens() error {
 	return err
 }
 
-// dbRevokeRefreshToken revokes a still-valid refresh token. Takes a context, a Pool or Tx, and the token hash; returns the old row,
-// or pgx.ErrNoRows if it was unknown, expired or already used. The UPDATE locks the row, so a concurrent reuse matches nothing.
-func dbRevokeRefreshToken(ctx context.Context, q db.Querier, tokenHash string) (RefreshTokenRow, error) {
+// dbRevokeRefreshToken revokes a still-valid refresh token, marking it rotated if it's being swapped for a new one (see
+// dbRevokeIfReused). Takes a context, a Pool or Tx, the token hash and whether it's rotated; returns the old row, or
+// pgx.ErrNoRows if it was unknown, expired or already used. The UPDATE locks the row, so a concurrent reuse matches nothing.
+func dbRevokeRefreshToken(ctx context.Context, q db.Querier, tokenHash string, rotated bool) (RefreshTokenRow, error) {
 	rows, _ := q.Query(ctx, `
 	WITH rt AS (
 		UPDATE refresh_tokens
-		SET is_revoked = true
+		SET is_revoked = true, rotated_at = CASE WHEN @rotated THEN now() END
 		WHERE token_hash = @token_hash AND is_revoked = false AND expires_at > now()
 		RETURNING token_hash, user_id, expires_at, is_revoked, ip_address, user_agent, device_hash
 	)
@@ -122,8 +124,28 @@ func dbRevokeRefreshToken(ctx context.Context, q db.Querier, tokenHash string) (
 	JOIN users u ON u.user_id = rt.user_id
 	`, pgx.NamedArgs{
 		"token_hash": tokenHash,
+		"rotated":    rotated,
 	})
 	return pgx.CollectOneRow(rows, pgx.RowToStructByName[RefreshTokenRow])
+}
+
+// dbRevokeIfReused revokes every live refresh token of the user a token belongs to, if that token was rotated before
+// cutoff: sent again after it was swapped for a new one, someone else has a copy. Takes a context, a Pool or Tx, the
+// token hash and the cutoff; returns the user's ID, "" if the token wasn't reused, or the database error.
+func dbRevokeIfReused(ctx context.Context, q db.Querier, tokenHash string, cutoff time.Time) (string, error) {
+	rows, _ := q.Query(ctx, `
+	WITH reused AS (
+		SELECT user_id FROM refresh_tokens WHERE token_hash = @token_hash AND rotated_at < @cutoff
+	), revoked AS (
+		UPDATE refresh_tokens rt SET is_revoked = true FROM reused WHERE rt.user_id = reused.user_id AND NOT rt.is_revoked
+	)
+	SELECT user_id FROM reused
+	`, pgx.NamedArgs{"token_hash": tokenHash, "cutoff": cutoff})
+	userID, err := pgx.CollectOneRow(rows, pgx.RowTo[string])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return userID, err
 }
 
 // dbInsertRefreshToken saves a new refresh token row. Takes a context, a Pool or Tx, and the row;
