@@ -15,7 +15,7 @@
   padding: 16px max(16px, 50vw - 504px) 24px;
   background:
     linear-gradient(0deg, var(--velvet), transparent 55%),
-    linear-gradient(rgb(36 8 15 / 0.45), rgb(36 8 15 / 0.45)),
+    linear-gradient(color-mix(in srgb, var(--velvet) 45%, transparent), color-mix(in srgb, var(--velvet) 45%, transparent)),
     var(--backdrop, none) center 25% / cover;
 
   .back {
@@ -159,7 +159,7 @@
     height: 80px;
     padding: 0;
     border: 1px solid var(--curtain);
-    border-radius: 6px;
+    border-radius: 2px;
     background: var(--curtain);
     line-height: 1.3;
 

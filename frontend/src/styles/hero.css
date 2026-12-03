@@ -107,15 +107,22 @@
 }
 
 .hero-tag {
-  display: inline-block;
-  margin-bottom: 12px;
-  padding: 2px 8px;
-  background: var(--brass);
-  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  color: var(--brass);
   font-size: 0.8125rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.24em;
+
+  &::before {
+    content: '';
+    width: 40px;
+    height: 1px;
+    background: currentColor;
+  }
 }
 
 .hero-synopsis {

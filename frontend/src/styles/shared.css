@@ -40,7 +40,7 @@ a.back {
 .primary {
   padding: 14px 24px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 2px;
   background: var(--brass);
   color: var(--ink);
   font-weight: 700;
@@ -63,7 +63,7 @@ a.back {
 .secondary {
   padding: 13px 24px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 2px;
   background: none;
   font-weight: 700;
 
@@ -79,12 +79,11 @@ a.back {
   aspect-ratio: 2 / 3;
   padding: 12px;
   border-radius: 4px;
-  background: linear-gradient(hsl(var(--hue) 45% 38%), hsl(var(--hue) 55% 16%));
+  background: linear-gradient(hsl(var(--hue) 12% 24%), hsl(var(--hue) 10% 9%));
 
   span {
-    font: 800 1.5rem/0.9 var(--display);
-    text-transform: uppercase;
-    color: hsl(var(--hue) 70% 86%);
+    font: italic 700 1.5rem/0.95 var(--display);
+    color: hsl(var(--hue) 15% 88%);
 
     @media (max-width: 600px) {
       font-size: 0.95rem;

@@ -18,7 +18,7 @@
 .admin-film {
   padding: 16px;
   border: 1px solid var(--curtain);
-  border-radius: 6px;
+  border-radius: 2px;
 
   summary {
     cursor: pointer;

@@ -84,8 +84,8 @@
     margin: 14px 0 0;
     font-family: var(--display);
     font-size: 1.25rem;
-    font-weight: 800;
+    font-style: italic;
+    font-weight: 700;
     line-height: 1.1;
-    text-transform: uppercase;
   }
 }

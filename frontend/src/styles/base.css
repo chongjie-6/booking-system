@@ -1,21 +1,21 @@
 :root {
-  --velvet: #24080f;
-  --curtain: #3a0f1b;
-  --line: #9a5866;
-  --seat-free: #b23a52;
-  --seat-hover: #cf5068;
-  --seat-taken: #4a1c26;
-  --brass: #e8b64c;
-  --brass-hover: #f2c766;
-  --paper: #f4e7d0;
-  --muted: #c9a7ad;
-  --grey: #c4bcbd;
-  --ink: #2a0a12;
-  --ink-soft: #7a4a52;
+  --velvet: #0b0b0c;
+  --curtain: #1f1f22;
+  --line: #6e6e75;
+  --seat-free: #8f8f96;
+  --seat-hover: #b4b4ba;
+  --seat-taken: #2a2a2e;
+  --brass: #ff6b2c;
+  --brass-hover: #ff8a55;
+  --paper: #ecebe8;
+  --muted: #a3a3a8;
+  --grey: #bdbdc2;
+  --ink: #0b0b0c;
+  --ink-soft: #55555a;
   --error: #f59aa6;
 
-  --display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
-  --sans: 'Figtree', system-ui, sans-serif;
+  --display: 'Bodoni Moda', Didot, Georgia, serif;
+  --sans: 'Inter Tight', system-ui, sans-serif;
 
   /* Seat centres stay at least 24px apart (WCAG 2.5.8), and a 14-seat row still fits a 360px phone. */
   --seat-size: clamp(22px, 4.4vw, 32px);
@@ -72,9 +72,10 @@ h1,
 h2 {
   margin: 0;
   font-family: var(--display);
-  font-weight: 800;
+  font-style: italic;
+  font-weight: 700;
   line-height: 0.95;
-  text-transform: uppercase;
+  letter-spacing: -0.01em;
 }
 
 h1 {

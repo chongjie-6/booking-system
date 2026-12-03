@@ -31,7 +31,7 @@
   padding: 6px;
   border: 1px solid var(--curtain);
   border-radius: 999px;
-  background: rgb(36 8 15 / 0.92);
+  background: color-mix(in srgb, var(--velvet) 92%, transparent);
   backdrop-filter: blur(12px);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
 

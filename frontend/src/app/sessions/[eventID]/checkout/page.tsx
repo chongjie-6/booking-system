@@ -19,15 +19,15 @@ let stripeJS: Promise<Stripe | null> | undefined;
 const appearance = {
   theme: "night" as const,
   variables: {
-    colorPrimary: "#e8b64c",
-    colorBackground: "#3a0f1b",
-    colorText: "#f4e7d0",
+    colorPrimary: "#ff6b2c",
+    colorBackground: "#1f1f22",
+    colorText: "#ecebe8",
     colorDanger: "#f59aa6",
-    fontFamily: "Figtree, system-ui, sans-serif",
-    borderRadius: "6px",
+    fontFamily: "Inter Tight, system-ui, sans-serif",
+    borderRadius: "2px",
   },
 };
-const fonts = [{ cssSrc: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&display=swap" }];
+const fonts = [{ cssSrc: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600&display=swap" }];
 
 export default function Checkout({
   showtime,

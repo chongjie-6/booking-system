@@ -42,8 +42,8 @@
 }
 
 .house {
-  font: 700 1.125rem/1 var(--display);
-  color: var(--seat-free);
+  font: italic 700 1.125rem/1 var(--display);
+  color: var(--ink-soft);
 }
 
 .stub {
@@ -52,7 +52,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px 8px;
-  border-left: 2px dashed rgb(42 10 18 / 0.3);
+  border-left: 2px dashed color-mix(in srgb, var(--ink) 30%, transparent);
   text-align: center;
 
   span {
@@ -62,11 +62,12 @@
 
   strong {
     margin-bottom: 12px;
-    font: 800 3.5rem/1 var(--display);
+    font: italic 700 3.5rem/1 var(--display);
   }
 }
 
 .ref {
-  font: 800 1.25rem/1.1 var(--display);
-  letter-spacing: 0.06em;
+  /* Read out and typed in, so it stays in the plain sans. */
+  font: 700 1.125rem/1.1 var(--sans);
+  letter-spacing: 0.1em;
 }

@@ -32,7 +32,7 @@
     position: absolute;
     inset: 0 0 auto;
     height: 75%;
-    background: radial-gradient(ellipse 55% 100% at 50% 0, rgb(244 231 208 / 0.16), transparent 70%);
+    background: radial-gradient(ellipse 55% 100% at 50% 0, color-mix(in srgb, var(--paper) 16%, transparent), transparent 70%);
     pointer-events: none;
     animation: lights-up 1.8s ease-out both;
   }
@@ -49,7 +49,7 @@
   margin: 0 10%;
   border-top: 4px solid var(--paper);
   border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-  filter: drop-shadow(0 -4px 10px rgb(244 231 208 / 0.6));
+  filter: drop-shadow(0 -4px 10px color-mix(in srgb, var(--paper) 60%, transparent));
 }
 
 .seats {
@@ -193,7 +193,7 @@
 }
 
 .total {
-  font: 800 2rem/1 var(--display);
+  font: italic 700 2rem/1 var(--display);
   font-variant-numeric: tabular-nums;
 }
 
@@ -203,7 +203,7 @@
   justify-items: start;
   padding: 14px 16px;
   border: 1px solid var(--curtain);
-  border-radius: 6px;
+  border-radius: 2px;
 
   strong {
     color: var(--brass);

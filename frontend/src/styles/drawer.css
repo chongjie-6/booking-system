@@ -133,7 +133,7 @@ body:has(.drawer[open]) {
     gap: 16px;
     padding: 12px 10px;
     border-bottom: 1px solid var(--curtain);
-    border-radius: 6px;
+    border-radius: 2px;
     cursor: pointer;
 
     &:hover {
@@ -169,7 +169,7 @@ body:has(.drawer[open]) {
   margin-bottom: 16px;
   padding: 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 2px;
   background: var(--curtain);
   color: var(--paper);
   font: inherit;
