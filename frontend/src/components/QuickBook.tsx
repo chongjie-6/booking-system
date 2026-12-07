@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MapPin } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api } from "@/lib/api";
@@ -128,10 +129,7 @@ export function QuickBook({ movies, initial }: { movies: Movie[] | null | undefi
             {"geolocation" in navigator && (
               <p className="locate">
                 <button className="link" onClick={locate} disabled={locating === "busy"}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
-                    <circle cx="12" cy="9.5" r="2.5" />
-                  </svg>
+                  <MapPin size={14} aria-hidden="true" />
                   {locating === "busy" ? "Finding you…" : "Use my location"}
                 </button>
                 {here && locating === "idle" && <span className="note">Sorted nearest first</span>}

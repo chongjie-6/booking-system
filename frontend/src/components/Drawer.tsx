@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
 
 // A modal panel that slides in from the right, or with className="modal" rises in the middle. Closes on Esc, the close button,
 // or a click on the backdrop.
@@ -33,9 +34,7 @@ export function Drawer({
           aria-label="Close"
           onClick={() => ref.current?.close()}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <X size={16} strokeWidth={2.5} aria-hidden="true" />
         </button>
         {children}
       </div>

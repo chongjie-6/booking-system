@@ -13,6 +13,7 @@
   "dependencies": {
     "@stripe/stripe-js": "^10.3.0",
     "@tanstack/react-query": "^5.108.6",
+    "lucide-react": "^1.88.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router": "^8.5.2"

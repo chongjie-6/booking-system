@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { api, ApiError, type User } from "@/lib/api";
 
 export type AuthMode = "login" | "register" | "forgot" | "reset" | "verify";
@@ -203,20 +204,7 @@ export function Field({
           aria-label={shown ? "Hide password" : "Show password"}
           onClick={() => setShown(!shown)}
         >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-            <circle cx="12" cy="12" r="3" />
-            {shown && <path d="M3 3l18 18" />}
-          </svg>
+          {shown ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
         </button>
       )}
     </label>
