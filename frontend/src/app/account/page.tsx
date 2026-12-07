@@ -20,10 +20,10 @@ export default function Account() {
       <h1 tabIndex={-1}>Your account</h1>
       {user ? (
         <>
-          <Bookings userID={user.userID} />
+          <Bookings />
           <div className="settings">
-            <Details key={user.userID} user={user} onUpdated={setUser} />
-            <Email user={user} onUpdated={setUser} />
+            <Details key={user.userID} />
+            <Email />
             <Password />
             <DeleteAccount
               onDeleted={() => {
@@ -48,7 +48,8 @@ export default function Account() {
 }
 
 // Keyed by user, so someone signing in after someone else on this tab never sees the other's bookings.
-function Bookings({ userID }: { userID: string }) {
+function Bookings() {
+  const { userID } = useUser().user!;
   const query = useQuery({
     queryKey: ["/bookings", userID],
     queryFn: async () => (await api.get<UserBooking[] | null>("/bookings")) ?? [],
@@ -149,7 +150,9 @@ function BookingList({
   );
 }
 
-function Details({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }) {
+function Details() {
+  const { setUser, user: maybe } = useUser();
+  const user = maybe!;
   const { busy, error, notice, run } = useForm({});
 
   return (
@@ -158,7 +161,7 @@ function Details({ user, onUpdated }: { user: User; onUpdated: (u: User) => void
       onSubmit={(e) =>
         run(e, async (f) => {
           const body = { firstName: f.firstName.trim(), lastName: f.lastName.trim() };
-          onUpdated(await api.patch<User>("/user", body));
+          setUser(await api.patch<User>("/user", body));
           return "Details saved.";
         })
       }
@@ -178,7 +181,9 @@ function Details({ user, onUpdated }: { user: User; onUpdated: (u: User) => void
 
 // Changing the email needs the password and only happens once a link sent to the new address is opened, so a typo can't
 // lock the user out. The old address is told then, so a stolen session can't quietly take the account.
-function Email({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }) {
+function Email() {
+  const { setUser, user: maybe } = useUser();
+  const user = maybe!;
   const { busy, error, notice, run } = useForm({
     403: "Your current password is wrong.",
     409: "That email is already used by another account.",
@@ -195,7 +200,7 @@ function Email({ user, onUpdated }: { user: User; onUpdated: (u: User) => void }
         const password = e.currentTarget.elements.namedItem("currentPassword") as HTMLInputElement;
         run(e, async (f) => {
           if (f.email.trim().toLowerCase() === user.email.toLowerCase()) return "That's already your email.";
-          onUpdated(await api.post<User>("/auth/email", { email: f.email.trim(), currentPassword: f.currentPassword }));
+          setUser(await api.post<User>("/auth/email", { email: f.email.trim(), currentPassword: f.currentPassword }));
           password.value = "";
           return "";
         });

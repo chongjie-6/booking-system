@@ -33,7 +33,7 @@ export default function Admin() {
     <main className="admin">
       <h1 tabIndex={-1}>Admin</h1>
       {user?.userRole === "admin" ? (
-        <Manage me={user.userID} />
+        <Manage />
       ) : user ? (
         <p className="none">This page is for cinema staff.</p>
       ) : user === null ? (
@@ -47,7 +47,8 @@ export default function Admin() {
   );
 }
 
-function Manage({ me }: { me: string }) {
+function Manage() {
+  const me = useUser().user!.userID;
   const client = useQueryClient();
   // Keyed by user, like the bookings, so one admin's view never shows for another signing in on this tab.
   const query = useQuery({
@@ -126,7 +127,7 @@ function Manage({ me }: { me: string }) {
       </section>
       <section>
         <h2>Staff</h2>
-        <Staff staff={data.staff} me={me} onSaved={saved} />
+        <Staff staff={data.staff} onSaved={saved} />
       </section>
     </>
   );
@@ -478,7 +479,8 @@ function SurchargeForm({ surcharges, onSaved }: { surcharges: Surcharge[]; onSav
 }
 
 // Lists who can use this page, and lets staff add or remove others (but not themselves, so someone always can).
-function Staff({ staff, me, onSaved }: { staff: StaffMember[]; me: string; onSaved: () => void }) {
+function Staff({ staff, onSaved }: { staff: StaffMember[]; onSaved: () => void }) {
+  const me = useUser().user!.userID;
   const { busy, error, notice, run } = useForm({});
 
   return (
