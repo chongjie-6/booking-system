@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { api, type User } from "@/lib/api";
+import { api, loaded, type User } from "@/lib/api";
 import { Auth, Field } from "@/components/Auth";
 import { Status } from "@/components/Status";
 import { useForm } from "@/lib/form";
@@ -26,7 +27,7 @@ export default function Account({
       <h1 tabIndex={-1}>Your account</h1>
       {user ? (
         <>
-          <Bookings />
+          <Bookings userID={user.userID} />
           <div className="settings">
             <Details key={user.userID} user={user} onUpdated={onUpdated} />
             <Email user={user} onUpdated={onUpdated} />
@@ -48,48 +49,36 @@ export default function Account({
   );
 }
 
-function Bookings() {
-  // undefined while loading, null if it failed
-  // now is when they loaded, which decides what's upcoming and what can still be cancelled.
-  const [bookings, setBookings] = useState<(ReturnType<typeof splitBookings> & { now: number }) | null>();
-  const [attempt, setAttempt] = useState(0);
+// Keyed by user, so someone signing in after someone else on this tab never sees the other's bookings.
+function Bookings({ userID }: { userID: string }) {
+  const query = useQuery({
+    queryKey: ["/bookings", userID],
+    queryFn: async () => (await api.get<UserBooking[] | null>("/bookings")) ?? [],
+  });
+  const list = loaded(query);
   const [cancelling, setCancelling] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [cancelled, setCancelled] = useState("");
 
-  useEffect(() => {
-    api.get<UserBooking[]>("/bookings").then(
-      (b) => {
-        const now = Date.now();
-        setBookings({ ...splitBookings(b ?? [], now), now });
-      },
-      () => setBookings(null),
-    );
-  }, [attempt]);
-
-  if (bookings === undefined)
+  if (list === undefined)
     return (
       <p className="none" role="status">
         Loading your bookings…
       </p>
     );
-  if (bookings === null)
+  if (list === null)
     return (
       <p className="error" role="alert">
         Couldn't load your bookings.{" "}
-        <button
-          className="link"
-          onClick={() => {
-            setBookings(undefined);
-            setAttempt((a) => a + 1);
-          }}
-        >
+        <button className="link" onClick={() => query.refetch()}>
           Try again
         </button>
       </p>
     );
 
-  const { upcoming, past, now } = bookings;
+  // now is when they loaded, which decides what's upcoming and what can still be cancelled.
+  const now = query.dataUpdatedAt;
+  const { upcoming, past } = splitBookings(list, now);
 
   async function cancel(b: UserBooking) {
     if (!confirm(`Cancel your booking for ${b.title}? Your seats will be freed and you'll get a full refund.`)) return;
@@ -99,7 +88,7 @@ function Bookings() {
     try {
       await api.del(`/bookings/${b.bookingID}`);
       setCancelled(`Your booking for ${b.title} is cancelled. The refund takes 5 to 10 days to reach your card.`);
-      setAttempt((a) => a + 1);
+      query.refetch();
     } catch (err) {
       setCancelError((err as Error).message);
     } finally {

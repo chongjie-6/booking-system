@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import {
@@ -34,7 +35,8 @@ export function QuickBook({ movies, initial }: { movies: Movie[] | null | undefi
   const [q, setQ] = useState(initial);
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("cinema");
-  const [cinemas, setCinemas] = useState<Cinema[]>([]);
+  const { data: cinemas = [], isSuccess } = useQuery({ queryKey: ["/cinemas"], queryFn: () => api.get<Cinema[]>("/cinemas") });
+  const [pruned, setPruned] = useState(false);
   const [region, setRegion] = useState("");
   const [query, setQuery] = useState("");
   // Where the user is, once they ask for cinemas near them. Kept only while the page is open.
@@ -42,13 +44,11 @@ export function QuickBook({ movies, initial }: { movies: Movie[] | null | undefi
   const [locating, setLocating] = useState<"idle" | "busy" | "blocked" | "failed">("idle");
   const days = upcomingDays();
 
-  useEffect(() => {
-    api.get<Cinema[]>("/cinemas").then((list) => {
-      setCinemas(list);
-      // A saved cinema that has since closed is dropped.
-      setQ((q) => ({ ...q, cinemas: q.cinemas.filter((id) => list.some((c) => c.cinemaID === id)) }));
-    }, () => {});
-  }, []);
+  // A saved cinema that has since closed is dropped, once the list is in.
+  if (isSuccess && !pruned) {
+    setPruned(true);
+    setQ((q) => ({ ...q, cinemas: q.cinemas.filter((id) => cinemas.some((c) => c.cinemaID === id)) }));
+  }
 
   function update(change: Partial<SessionSearch>) {
     setQ({ ...q, ...change });

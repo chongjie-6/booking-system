@@ -1,5 +1,6 @@
 import { Link } from "react-router";
-import { savedCinemas, type Movie } from "@/lib/data";
+import { savedCinemas } from "@/lib/data";
+import { useMovies, useSoon } from "@/lib/api";
 import { Carousel } from "@/components/Carousel";
 import { Hero } from "@/components/Hero";
 import { MoviesStatus } from "@/components/MoviesStatus";
@@ -7,15 +8,9 @@ import { QuickBook } from "@/components/QuickBook";
 import { TmdbCredit } from "@/components/Poster";
 import { useTitle } from "@/lib/routes";
 
-export default function Home({
-  movies,
-  soon,
-  onRetry,
-}: {
-  movies: Movie[] | null | undefined;
-  soon: Movie[];
-  onRetry: () => void;
-}) {
+export default function Home() {
+  const { movies, retry: onRetry } = useMovies();
+  const soon = useSoon() ?? [];
   useTitle("Now showing");
 
   return (

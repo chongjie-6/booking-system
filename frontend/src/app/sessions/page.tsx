@@ -7,22 +7,17 @@ import {
   formatTime,
   fromParams,
   slug,
-  type Movie,
   type Showtime,
 } from "@/lib/data";
 import { MoviesStatus } from "@/components/MoviesStatus";
 import { Poster, TmdbCredit } from "@/components/Poster";
 import { QuickBook } from "@/components/QuickBook";
 import { useTitle } from "@/lib/routes";
+import { useMovies } from "@/lib/api";
 
 // What the quick-book bar found: each film with its sessions, by cinema then day.
-export default function Sessions({
-  movies,
-  onRetry,
-}: {
-  movies: Movie[] | null | undefined;
-  onRetry: () => void;
-}) {
+export default function Sessions() {
+  const { movies, retry: onRetry } = useMovies();
   const [params] = useSearchParams();
   const q = fromParams(params);
   useTitle("Sessions");

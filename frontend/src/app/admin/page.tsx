@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { api, type User } from "@/lib/api";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, loaded, type User } from "@/lib/api";
 import { Auth, Field } from "@/components/Auth";
 import { Status } from "@/components/Status";
 import { useDelete, useForm } from "@/lib/form";
@@ -22,15 +23,13 @@ import {
 import { useTitle } from "@/lib/routes";
 
 // Staff check bookings in at the door; manage films, showings, formats and seat surcharges; set up cinemas, their hours,
-// screens and seats; and choose who else is staff. onChanged refreshes the public listings.
+// screens and seats; and choose who else is staff.
 export default function Admin({
   user,
   onSignedIn,
-  onChanged,
 }: {
   user: User | null | undefined;
   onSignedIn: (u: User) => void;
-  onChanged: () => void;
 }) {
   useTitle("Admin");
 
@@ -38,7 +37,7 @@ export default function Admin({
     <main className="admin">
       <h1 tabIndex={-1}>Admin</h1>
       {user?.userRole === "admin" ? (
-        <Manage me={user.userID} onChanged={onChanged} />
+        <Manage me={user.userID} />
       ) : user ? (
         <p className="none">This page is for cinema staff.</p>
       ) : user === null ? (
@@ -52,35 +51,28 @@ export default function Admin({
   );
 }
 
-function Manage({ me, onChanged }: { me: string; onChanged: () => void }) {
-  // undefined while loading, null if it failed
-  const [data, setData] = useState<{
-    movies: AdminMovie[];
-    rooms: Room[];
-    formats: Format[];
-    surcharges: Surcharge[];
-    cinemas: AdminCinema[];
-    staff: StaffMember[];
-  } | null>();
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    Promise.all([
-      api.get<AdminMovie[]>("/admin/movies"),
-      api.get<Room[]>("/admin/rooms"),
-      api.get<Format[]>("/admin/formats"),
-      api.get<Surcharge[]>("/admin/surcharges"),
-      api.get<AdminCinema[]>("/admin/cinemas"),
-      api.get<StaffMember[]>("/admin/staff"),
-    ]).then(
-      ([movies, rooms, formats, surcharges, cinemas, staff]) => setData({ movies, rooms, formats, surcharges, cinemas, staff }),
-      () => setData(null),
-    );
-  }, [attempt]);
+function Manage({ me }: { me: string }) {
+  const client = useQueryClient();
+  // Keyed by user, like the bookings, so one admin's view never shows for another signing in on this tab.
+  const query = useQuery({
+    queryKey: ["admin", me],
+    queryFn: () =>
+      Promise.all([
+        api.get<AdminMovie[]>("/admin/movies"),
+        api.get<Room[]>("/admin/rooms"),
+        api.get<Format[]>("/admin/formats"),
+        api.get<Surcharge[]>("/admin/surcharges"),
+        api.get<AdminCinema[]>("/admin/cinemas"),
+        api.get<StaffMember[]>("/admin/staff"),
+      ]).then(([movies, rooms, formats, surcharges, cinemas, staff]) => ({ movies, rooms, formats, surcharges, cinemas, staff })),
+  });
+  const data = loaded(query);
 
   function saved() {
-    setAttempt((a) => a + 1);
-    onChanged();
+    query.refetch();
+    // An edit can move a film between now showing and coming soon, so both public listings load afresh.
+    client.invalidateQueries({ queryKey: ["/movies"] });
+    client.invalidateQueries({ queryKey: ["/movies/coming-soon"] });
   }
 
   if (data === undefined)
@@ -93,7 +85,7 @@ function Manage({ me, onChanged }: { me: string; onChanged: () => void }) {
     return (
       <p className="error" role="alert">
         Couldn't load the admin data.{" "}
-        <button className="link" onClick={() => setAttempt((a) => a + 1)}>
+        <button className="link" onClick={() => query.refetch()}>
           Try again
         </button>
       </p>

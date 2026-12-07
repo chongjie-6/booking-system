@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -16,9 +15,10 @@ import {
   useNavigationType,
   useParams,
 } from "react-router";
-import { api, releaseHold, type User } from "@/lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, releaseHold, useMovies, useSoon, type User } from "@/lib/api";
 import { Auth } from "@/components/Auth";
-import { findShowtime, type Movie, type Showtime } from "@/lib/data";
+import { findShowtime, type Showtime } from "@/lib/data";
 import { Drawer } from "@/components/Drawer";
 import { MoviesStatus } from "@/components/MoviesStatus";
 import Checkout from "@/app/sessions/[eventID]/checkout/page";
@@ -46,13 +46,11 @@ export default function App() {
   const entry = location.state as Entry | null;
   const [signingIn, setSigningIn] = useState(!!linkMode);
   const [drawerOpens, setDrawerOpens] = useState(0);
-  // undefined while loading, null if it failed
-  const [movies, setMovies] = useState<Movie[] | null>();
-  const [moviesAttempt, setMoviesAttempt] = useState(0);
-  // Coming soon is nice to have, so a failure just leaves it empty.
-  const [soon, setSoon] = useState<Movie[]>();
-  // undefined while the first lookup runs, null when signed out
-  const [user, setUser] = useState<User | null>();
+  const client = useQueryClient();
+  // undefined while the first lookup runs, null when signed out. Signing in and out set it directly.
+  const userQuery = useQuery<User | null>({ queryKey: ["/user"], queryFn: () => api.get<User>("/user") });
+  const user = userQuery.isError ? null : userQuery.data;
+  const setUser = (u: User | null) => client.setQueryData(["/user"], u);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [shown, setShown] = useState(location);
   const [leftDone, setLeftDone] = useState(false);
@@ -65,20 +63,6 @@ export default function App() {
       navigationType === "POP" && shown.pathname.startsWith("/bookings/"),
     );
   }
-
-  useEffect(() => {
-    api.get<User>("/user").then(setUser, () => setUser(null));
-  }, []);
-
-  useEffect(() => {
-    api.get<Movie[]>("/movies").then(setMovies, () => setMovies(null));
-  }, [moviesAttempt]);
-
-  useEffect(() => {
-    api.get<Movie[]>("/movies/coming-soon").then(setSoon, () => setSoon([]));
-  }, []);
-  // Every film with a showing, so a coming-soon film's sessions can be booked too.
-  const allMovies = movies && soon && [...movies, ...soon];
 
   // A layout effect, so a hold is released before the seat map's own effect asks which seats are taken.
   useLayoutEffect(() => {
@@ -105,11 +89,6 @@ export default function App() {
   function back(fallback: string) {
     if (entry?.pushed) navigate(-1);
     else navigate(fallback);
-  }
-
-  function retryMovies() {
-    setMovies(undefined);
-    setMoviesAttempt((a) => a + 1);
   }
 
   function signOut() {
@@ -194,31 +173,15 @@ export default function App() {
         <Navigate to="/" replace />
       ) : (
         <Routes>
-          <Route
-            path="/"
-            element={<Home movies={movies} soon={soon ?? []} onRetry={retryMovies} />}
-          />
+          <Route path="/" element={<Home />} />
           {["/movies", "/movies/:movie"].map((path) => (
-            <Route
-              key={path}
-              path={path}
-              element={
-                <Films movies={movies} soon={soon} onRetry={retryMovies} />
-              }
-            />
+            <Route key={path} path={path} element={<Films />} />
           ))}
-          <Route
-            path="/sessions"
-            element={<Sessions movies={movies} onRetry={retryMovies} />}
-          />
+          <Route path="/sessions" element={<Sessions />} />
           <Route
             path="/sessions/:eventID"
             element={
-              <Session
-                movies={allMovies}
-                onRetry={retryMovies}
-                title="Choose seats"
-              >
+              <Session title="Choose seats">
                 {(showtime) => (
                   <SeatPicker
                     showtime={showtime}
@@ -238,7 +201,7 @@ export default function App() {
             element={
               // Checkout opened from a bookmark has no seats chosen yet.
               chosen.length ? (
-                <Session movies={allMovies} onRetry={retryMovies} title="Checkout">
+                <Session title="Checkout">
                   {(showtime) => (
                     <Checkout
                       showtime={showtime}
@@ -285,7 +248,7 @@ export default function App() {
           />
           <Route
             path="/admin"
-            element={<Admin user={user} onSignedIn={setUser} onChanged={retryMovies} />}
+            element={<Admin user={user} onSignedIn={setUser} />}
           />
           <Route
             path="/bookings/:ref"
@@ -300,17 +263,17 @@ export default function App() {
 
 // Finds the session named in the URL, or says why it can't.
 function Session({
-  movies,
-  onRetry,
   title,
   children,
 }: {
-  movies: Movie[] | null | undefined;
-  onRetry: () => void;
   title: string;
   children: (showtime: Showtime) => ReactNode;
 }) {
   const { eventID = "" } = useParams();
+  const { movies: showing, retry: onRetry } = useMovies();
+  const soon = useSoon();
+  // Every film with a showing, so a coming-soon film's sessions can be booked too.
+  const movies = showing && soon && [...showing, ...soon];
   const showtime = movies && findShowtime(movies, eventID);
   useTitle(title);
   if (showtime) return children(showtime);

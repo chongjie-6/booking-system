@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "react-router";
-import { api } from "@/lib/api";
+import { api, loaded } from "@/lib/api";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
 import { ticketShowtime, type UserBooking } from "@/lib/data";
@@ -11,12 +11,14 @@ export default function Done() {
   const { ref = "" } = useParams();
   const booking = (useLocation().state as Entry | null)?.booking;
   // undefined while loading, null if it couldn't be fetched
-  const [fetched, setFetched] = useState<UserBooking | null>();
+  const fetched = loaded(
+    useQuery({
+      queryKey: [`/bookings/${ref}`],
+      queryFn: () => api.get<UserBooking>(`/bookings/${encodeURIComponent(ref)}`),
+      enabled: !booking,
+    }),
+  );
   useTitle("Booking confirmed");
-
-  useEffect(() => {
-    if (!booking) api.get<UserBooking>(`/bookings/${encodeURIComponent(ref)}`).then(setFetched, () => setFetched(null));
-  }, [booking, ref]);
 
   return (
     <main className="done">

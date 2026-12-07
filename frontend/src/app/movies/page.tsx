@@ -10,23 +10,17 @@ import {
   slug,
   showtimesFor,
   upcomingDays,
-  type Movie,
 } from "@/lib/data";
+import { useMovies, useSoon } from "@/lib/api";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Drawer } from "@/components/Drawer";
 import { MoviesStatus } from "@/components/MoviesStatus";
 import { Poster, TmdbCredit } from "@/components/Poster";
 import { useTitle } from "@/lib/routes";
 
-export default function Films({
-  movies,
-  soon,
-  onRetry,
-}: {
-  movies: Movie[] | null | undefined;
-  soon: Movie[] | undefined;
-  onRetry: () => void;
-}) {
+export default function Films() {
+  const { movies, retry: onRetry } = useMovies();
+  const soon = useSoon();
   const { movie: movieSlug } = useParams();
   const now = new Date();
   const shown = movieSlug

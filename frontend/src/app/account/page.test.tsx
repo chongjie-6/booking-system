@@ -3,11 +3,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import Account from "./page";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+// A fresh cache per test, so one test's data never shows in another.
+const withQueries = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>
+);
 
 const booking = (ref: string, inMinutes: number) => ({
   bookingID: `id-${ref}`,
@@ -35,6 +41,7 @@ it("offers cancelling only up to an hour before, and cancels after confirming", 
     <MemoryRouter>
       <Account user={user} onSignedIn={() => {}} onUpdated={() => {}} onDeleted={() => {}} />
     </MemoryRouter>,
+    { wrapper: withQueries },
   );
 
   await screen.findByRole("heading", { name: "Film LATER" });

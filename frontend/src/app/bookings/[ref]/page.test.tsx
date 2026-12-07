@@ -3,11 +3,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import Done from "./page";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+// A fresh cache per test, so one test's data never shows in another.
+const withQueries = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>
+);
 
 const open = () =>
   render(
@@ -16,6 +22,7 @@ const open = () =>
         <Route path="/bookings/:ref" element={<Done />} />
       </Routes>
     </MemoryRouter>,
+    { wrapper: withQueries },
   );
 
 it("shows the ticket for a booking opened from a link", async () => {
