@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from "@stripe/stripe-js";
 import { api, ApiError, type User } from "@/lib/api";
 import { Auth } from "@/components/Auth";
+import { useBack } from "@/hooks/back";
 import { useUser } from "@/hooks/user";
 import { money, totalCents, type Seat, type Showtime } from "@/lib/data";
 import { Steps } from "@/components/Steps";
@@ -30,20 +31,11 @@ const appearance = {
 };
 const fonts = [{ cssSrc: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600&display=swap" }];
 
-export default function Checkout({
-  showtime,
-  seats,
-  onBack,
-  onFilms,
-  onBooked,
-}: {
-  showtime: Showtime;
-  seats: Seat[];
-  onBack: () => void;
-  onFilms: () => void;
-  onBooked: (u: User, ref: string, totalCents: number) => void;
-}) {
+export default function Checkout({ showtime, seats }: { showtime: Showtime; seats: Seat[] }) {
   const { user } = useUser();
+  const navigate = useNavigate();
+  const back = useBack();
+  const onBack = () => back(`/sessions/${showtime.id}`);
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [heldUntil, setHeldUntil] = useState<number>();
@@ -115,7 +107,8 @@ export default function Checkout({
     }
     try {
       const { ref } = await api.post<{ ref: string }>(`${path}/bookings`, { paymentIntentID: result.paymentIntent.id });
-      onBooked(u, ref, price);
+      const booking = { ref, name: u.firstName, email: u.email, showtime, seats, totalCents: price };
+      navigate(`/bookings/${ref}`, { replace: true, state: { booking } });
     } catch (err) {
       // 409 and 404 mean the booking couldn't be made and the payment was refunded; anything else, it's still coming.
       const s = err instanceof ApiError ? err.status : 0;
@@ -187,7 +180,7 @@ export default function Checkout({
                 Choose other seats
               </button>
             ) : status === 404 ? (
-              <button className="primary" onClick={onFilms}>
+              <button className="primary" onClick={() => navigate("/")}>
                 Choose another session
               </button>
             ) : (

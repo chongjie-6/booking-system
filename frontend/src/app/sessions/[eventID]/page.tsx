@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api, releasing } from "@/lib/api";
 import type { Entry } from "@/lib/routes";
+import { useBack } from "@/hooks/back";
 import { Poster, TmdbCredit } from "@/components/Poster";
 import { Steps } from "@/components/Steps";
 import {
@@ -16,17 +17,11 @@ import {
   type Showtime,
 } from "@/lib/data";
 
-export default function SeatPicker({
-  showtime,
-  onBack,
-  onContinue,
-}: {
-  showtime: Showtime;
-  onBack: () => void;
-  onContinue: (seats: Seat[]) => void;
-}) {
+export default function SeatPicker({ showtime }: { showtime: Showtime }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const back = useBack();
+  const onBack = () => back("/");
   const [seats, onSeats] = useState<Seat[]>(
     () => (location.state as Entry | null)?.seats ?? [],
   );
@@ -232,7 +227,11 @@ export default function SeatPicker({
           <button
             className="primary"
             disabled={!seats.length}
-            onClick={() => onContinue(seats)}
+            onClick={() =>
+              navigate(`/sessions/${showtime.id}/checkout`, {
+                state: { pushed: true, seats },
+              })
+            }
           >
             Continue to checkout
           </button>

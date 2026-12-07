@@ -1,17 +1,5 @@
-import { useState } from "react";
-import {
-  Link,
-  Navigate,
-  Route,
-  Routes,
-  useLocation,
-  useNavigate,
-} from "react-router";
-import { UserRound } from "lucide-react";
-import { api } from "@/lib/api";
-import { useUser } from "@/hooks/user";
-import { Auth } from "@/components/Auth";
-import { Drawer } from "@/components/Drawer";
+import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Header } from "@/components/Header";
 import { Location } from "@/components/Location";
 import { Session } from "@/components/Session";
 import Checkout from "@/app/sessions/[eventID]/checkout/page";
@@ -24,97 +12,12 @@ import SeatPicker from "@/app/sessions/[eventID]/page";
 import Sessions from "@/app/sessions/page";
 import type { Entry } from "@/lib/routes";
 
-// Reset and verification emails link to /#reset=<token> and /#verify=<token>. Read the token once, then drop it from
-// the address bar and history.
-const hash = new URLSearchParams(location.hash.slice(1));
-const linkMode = hash.has("verify")
-  ? "verify"
-  : hash.has("reset")
-    ? "reset"
-    : undefined;
-const linkToken = linkMode && hash.get(linkMode)!;
-if (linkMode)
-  history.replaceState(null, "", location.pathname + location.search);
-
 export default function App() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const entry = location.state as Entry | null;
-  const [signingIn, setSigningIn] = useState(!!linkMode);
-  const [drawerOpens, setDrawerOpens] = useState(0);
-  const { user, setUser } = useUser();
-  const [signOutFailed, setSignOutFailed] = useState(false);
-
-  function back(fallback: string) {
-    if (entry?.pushed) navigate(-1);
-    else navigate(fallback);
-  }
-
-  function signOut() {
-    setSignOutFailed(false);
-    api.post("/auth/logout").then(
-      () => setUser(null),
-      () => setSignOutFailed(true),
-    );
-  }
-
-  const chosen = entry?.seats ?? [];
+  const chosen = (useLocation().state as Entry | null)?.seats ?? [];
 
   return (
     <>
-      <header className="masthead">
-        <Link className="wordmark" to="/">
-          Lantern
-        </Link>
-        {user ? (
-          <div className="account">
-            {signOutFailed && (
-              <span className="error" role="alert">
-                Couldn't sign you out. Try again.
-              </span>
-            )}
-            {user.userRole === "admin" && (
-              <Link className="link" to="/admin">
-                Admin
-              </Link>
-            )}
-            <Link className="link" to="/account">
-              {user.firstName}
-            </Link>
-            <button className="link" onClick={signOut}>
-              Sign out
-            </button>
-          </div>
-        ) : (
-          user === null && (
-            <button
-              className="link signin"
-              onClick={() => {
-                setDrawerOpens((n) => n + 1);
-                setSigningIn(true);
-              }}
-            >
-              <UserRound size={20} aria-hidden="true" />
-              Sign in
-            </button>
-          )
-        )}
-      </header>
-
-      {/* A verification link also opens for someone signed in, e.g. after changing their email. */}
-      {(user === null || linkMode === "verify") && (
-        <Drawer open={signingIn} onClose={() => setSigningIn(false)}>
-          {/* Remounted on each open so it starts on sign in; not on close, so it doesn't change mid slide-out.
-              Only the first open, from the emailed link, starts on the link's form. */}
-          <Auth
-            key={drawerOpens}
-            mode={(drawerOpens === 0 && linkMode) || "login"}
-            token={linkToken}
-            onSignedIn={() => setSigningIn(false)}
-          />
-        </Drawer>
-      )}
-
+      <Header />
       <Location>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -126,58 +29,23 @@ export default function App() {
             path="/sessions/:eventID"
             element={
               <Session title="Choose seats">
-                {(showtime) => (
-                  <SeatPicker
-                    showtime={showtime}
-                    onBack={() => back("/")}
-                    onContinue={(seats) =>
-                      navigate(`/sessions/${showtime.id}/checkout`, {
-                        state: { pushed: true, seats },
-                      })
-                    }
-                  />
-                )}
+                {(showtime) => <SeatPicker showtime={showtime} />}
               </Session>
             }
           />
           <Route
             path="/sessions/:eventID/checkout"
             element={
-              // Checkout opened from a bookmark has no seats chosen yet.
               chosen.length ? (
                 <Session title="Checkout">
-                  {(showtime) => (
-                    <Checkout
-                      showtime={showtime}
-                      seats={chosen}
-                      onBack={() => back(`/sessions/${showtime.id}`)}
-                      onFilms={() => navigate("/")}
-                      onBooked={(u, ref, totalCents) => {
-                        const booking = {
-                          ref,
-                          name: u.firstName,
-                          email: u.email,
-                          showtime,
-                          seats: chosen,
-                          totalCents,
-                        };
-                        navigate(`/bookings/${ref}`, {
-                          replace: true,
-                          state: { booking },
-                        });
-                      }}
-                    />
-                  )}
+                  {(showtime) => <Checkout showtime={showtime} seats={chosen} />}
                 </Session>
               ) : (
                 <Navigate to=".." relative="path" replace />
               )
             }
           />
-          <Route
-            path="/account"
-            element={<Account />}
-          />
+          <Route path="/account" element={<Account />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/bookings/:ref" element={<Done />} />
           <Route path="*" element={<Navigate to="/" replace />} />
