@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { api, ApiError, type User } from "@/lib/api";
+import { useUser } from "@/hooks/user";
 
 export type AuthMode = "login" | "register" | "forgot" | "reset" | "verify";
 
@@ -21,8 +22,9 @@ export function Auth({
 }: {
   mode?: AuthMode;
   token?: string;
-  onSignedIn: (user: User) => void;
+  onSignedIn?: () => void;
 }) {
+  const { setUser } = useUser();
   const [mode, setMode] = useState(startMode);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -47,14 +49,16 @@ export function Auth({
     try {
       if (mode === "login") {
         await api.post("/auth/login", { email: f.email, password: f.password });
-        onSignedIn(await api.get<User>("/user"));
+        setUser(await api.get<User>("/user"));
+        onSignedIn?.();
       } else if (mode === "register") {
         const u = await api.post<User>("/auth/register", f);
         switchTo("login");
         setNotice(`We've sent a link to ${u.email}. Open it to finish signing up.`);
       } else if (mode === "verify") {
         await api.post("/auth/email/verify", { token });
-        onSignedIn(await api.get<User>("/user"));
+        setUser(await api.get<User>("/user"));
+        onSignedIn?.();
       } else if (mode === "forgot") {
         await api.post("/auth/password/forgot", { email: f.email });
         setNotice(

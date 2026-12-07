@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from "@stripe/stripe-js";
 import { api, ApiError, type User } from "@/lib/api";
 import { Auth } from "@/components/Auth";
+import { useUser } from "@/hooks/user";
 import { money, totalCents, type Seat, type Showtime } from "@/lib/data";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
@@ -32,20 +33,17 @@ const fonts = [{ cssSrc: "https://fonts.googleapis.com/css2?family=Inter+Tight:w
 export default function Checkout({
   showtime,
   seats,
-  user,
-  onSignedIn,
   onBack,
   onFilms,
   onBooked,
 }: {
   showtime: Showtime;
   seats: Seat[];
-  user: User | null | undefined;
-  onSignedIn: (u: User) => void;
   onBack: () => void;
   onFilms: () => void;
   onBooked: (u: User, ref: string, totalCents: number) => void;
 }) {
+  const { user } = useUser();
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [heldUntil, setHeldUntil] = useState<number>();
@@ -203,7 +201,7 @@ export default function Checkout({
             )}
           </div>
         ) : user === null ? (
-          <Auth onSignedIn={onSignedIn} />
+          <Auth />
         ) : (
           <p className="none" role="status">
             Loading…

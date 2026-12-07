@@ -5,17 +5,13 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router";
-import { releaseHold, type User } from "@/lib/api";
+import { releaseHold } from "@/lib/api";
+import { useUser } from "@/hooks/user";
 import type { Entry } from "@/lib/routes";
 
 // Handles moving between pages: releases abandoned holds, moves focus, and keeps Back off a confirmation's seat map.
-export function Location({
-  user,
-  children,
-}: {
-  user: User | null | undefined;
-  children: ReactNode;
-}) {
+export function Location({ children }: { children: ReactNode }) {
+  const { user } = useUser();
   const location = useLocation();
   const navigationType = useNavigationType();
   const [shown, setShown] = useState(location);

@@ -30,16 +30,17 @@ const booking = (ref: string, inMinutes: number) => ({
 
 it("offers cancelling only up to an hour before, and cancels after confirming", async () => {
   let bookings = [booking("SOON", 30), booking("LATER", 180)];
+  const user = { userID: "u", userRole: "user", firstName: "Ada", lastName: "L", email: "ada@example.com" };
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/user") return Response.json({ data: user });
     if (init?.method === "DELETE") bookings = bookings.filter((b) => path !== `/bookings/${b.bookingID}`);
     return Response.json({ data: init?.method === "DELETE" ? null : bookings });
   });
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("confirm", () => true);
-  const user = { userID: "u", userRole: "user", firstName: "Ada", lastName: "L", email: "ada@example.com" };
   render(
     <MemoryRouter>
-      <Account user={user} onSignedIn={() => {}} onUpdated={() => {}} onDeleted={() => {}} />
+      <Account />
     </MemoryRouter>,
     { wrapper: withQueries },
   );

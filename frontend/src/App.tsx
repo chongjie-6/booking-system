@@ -7,9 +7,9 @@ import {
   useLocation,
   useNavigate,
 } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { UserRound } from "lucide-react";
-import { api, type User } from "@/lib/api";
+import { api } from "@/lib/api";
+import { useUser } from "@/hooks/user";
 import { Auth } from "@/components/Auth";
 import { Drawer } from "@/components/Drawer";
 import { Location } from "@/components/Location";
@@ -42,13 +42,7 @@ export default function App() {
   const entry = location.state as Entry | null;
   const [signingIn, setSigningIn] = useState(!!linkMode);
   const [drawerOpens, setDrawerOpens] = useState(0);
-  const client = useQueryClient();
-  const userQuery = useQuery<User | null>({
-    queryKey: ["/user"],
-    queryFn: () => api.get<User>("/user"),
-  });
-  const user = userQuery.isError ? null : userQuery.data;
-  const setUser = (u: User | null) => client.setQueryData(["/user"], u);
+  const { user, setUser } = useUser();
   const [signOutFailed, setSignOutFailed] = useState(false);
 
   function back(fallback: string) {
@@ -116,15 +110,12 @@ export default function App() {
             key={drawerOpens}
             mode={(drawerOpens === 0 && linkMode) || "login"}
             token={linkToken}
-            onSignedIn={(u) => {
-              setUser(u);
-              setSigningIn(false);
-            }}
+            onSignedIn={() => setSigningIn(false)}
           />
         </Drawer>
       )}
 
-      <Location user={user}>
+      <Location>
         <Routes>
           <Route path="/" element={<Home />} />
           {["/movies", "/movies/:movie"].map((path) => (
@@ -159,8 +150,6 @@ export default function App() {
                     <Checkout
                       showtime={showtime}
                       seats={chosen}
-                      user={user}
-                      onSignedIn={setUser}
                       onBack={() => back(`/sessions/${showtime.id}`)}
                       onFilms={() => navigate("/")}
                       onBooked={(u, ref, totalCents) => {
@@ -187,22 +176,9 @@ export default function App() {
           />
           <Route
             path="/account"
-            element={
-              <Account
-                user={user}
-                onSignedIn={setUser}
-                onUpdated={setUser}
-                onDeleted={() => {
-                  setUser(null);
-                  navigate("/");
-                }}
-              />
-            }
+            element={<Account />}
           />
-          <Route
-            path="/admin"
-            element={<Admin user={user} onSignedIn={setUser} />}
-          />
+          <Route path="/admin" element={<Admin />} />
           <Route path="/bookings/:ref" element={<Done />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, loaded, type User } from "@/lib/api";
+import { api, loaded } from "@/lib/api";
 import { Auth, Field } from "@/components/Auth";
 import { Status } from "@/components/Status";
 import { useDelete, useForm } from "@/hooks/form";
+import { useUser } from "@/hooks/user";
 import { Venues } from "@/app/admin/venues";
 import {
   formatDay,
@@ -24,13 +25,8 @@ import { useTitle } from "@/hooks/title";
 
 // Staff check bookings in at the door; manage films, showings, formats and seat surcharges; set up cinemas, their hours,
 // screens and seats; and choose who else is staff.
-export default function Admin({
-  user,
-  onSignedIn,
-}: {
-  user: User | null | undefined;
-  onSignedIn: (u: User) => void;
-}) {
+export default function Admin() {
+  const { user } = useUser();
   useTitle("Admin");
 
   return (
@@ -41,7 +37,7 @@ export default function Admin({
       ) : user ? (
         <p className="none">This page is for cinema staff.</p>
       ) : user === null ? (
-        <Auth onSignedIn={onSignedIn} />
+        <Auth />
       ) : (
         <p className="none" role="status">
           Loading…

@@ -1,25 +1,18 @@
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { api, loaded, type User } from "@/lib/api";
 import { Auth, Field } from "@/components/Auth";
 import { Status } from "@/components/Status";
 import { useForm } from "@/hooks/form";
+import { useUser } from "@/hooks/user";
 import { Ticket } from "@/components/Ticket";
 import { canCancel, splitBookings, ticketShowtime, type UserBooking } from "@/lib/data";
 import { useTitle } from "@/hooks/title";
 
-export default function Account({
-  user,
-  onSignedIn,
-  onUpdated,
-  onDeleted,
-}: {
-  user: User | null | undefined;
-  onSignedIn: (u: User) => void;
-  onUpdated: (u: User) => void;
-  onDeleted: () => void;
-}) {
+export default function Account() {
+  const { user, setUser } = useUser();
+  const navigate = useNavigate();
   useTitle("Your account");
 
   return (
@@ -29,16 +22,21 @@ export default function Account({
         <>
           <Bookings userID={user.userID} />
           <div className="settings">
-            <Details key={user.userID} user={user} onUpdated={onUpdated} />
-            <Email user={user} onUpdated={onUpdated} />
+            <Details key={user.userID} user={user} onUpdated={setUser} />
+            <Email user={user} onUpdated={setUser} />
             <Password />
-            <DeleteAccount onDeleted={onDeleted} />
+            <DeleteAccount
+              onDeleted={() => {
+                setUser(null);
+                navigate("/");
+              }}
+            />
           </div>
         </>
       ) : user === null ? (
         <section>
           <p>Sign in to see your bookings and change your details.</p>
-          <Auth onSignedIn={onSignedIn} />
+          <Auth />
         </section>
       ) : (
         <p className="none" role="status">
