@@ -19,7 +19,7 @@ if (linkMode)
   history.replaceState(null, "", location.pathname + location.search);
 
 export function Header() {
-  const { user, setUser } = useUser();
+  const { user, isSignedOut, setUser } = useUser();
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [signingIn, setSigningIn] = useState(!!linkMode);
   const [drawerOpens, setDrawerOpens] = useState(0);
@@ -58,7 +58,7 @@ export function Header() {
             </button>
           </div>
         ) : (
-          user === null && (
+          isSignedOut && (
             <button
               className="link signin"
               onClick={() => {
@@ -74,7 +74,7 @@ export function Header() {
       </header>
 
       {/* A verification link also opens for someone signed in, e.g. after changing their email. */}
-      {(user === null || linkMode === "verify") && (
+      {(isSignedOut || linkMode === "verify") && (
         <Drawer open={signingIn} onClose={() => setSigningIn(false)}>
           <Auth
             key={drawerOpens}

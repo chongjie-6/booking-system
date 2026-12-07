@@ -9,8 +9,10 @@ export function useUser() {
     queryFn: () => api.get<User>("/user"),
     staleTime: Infinity,
   });
+  const user = query.isError ? null : query.data;
   return {
-    user: query.isError ? null : query.data,
+    user,
+    isSignedOut: user === null,
     setUser: (u: User | null) => client.setQueryData(["/user"], u),
   };
 }

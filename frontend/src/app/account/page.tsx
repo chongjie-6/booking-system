@@ -11,7 +11,7 @@ import { canCancel, splitBookings, ticketShowtime, type UserBooking } from "@/li
 import { useTitle } from "@/hooks/title";
 
 export default function Account() {
-  const { user, setUser } = useUser();
+  const { user, isSignedOut, setUser } = useUser();
   const navigate = useNavigate();
   useTitle("Your account");
 
@@ -33,7 +33,7 @@ export default function Account() {
             />
           </div>
         </>
-      ) : user === null ? (
+      ) : isSignedOut ? (
         <section>
           <p>Sign in to see your bookings and change your details.</p>
           <Auth />

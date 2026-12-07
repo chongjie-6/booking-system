@@ -26,7 +26,7 @@ import { useTitle } from "@/hooks/title";
 // Staff check bookings in at the door; manage films, showings, formats and seat surcharges; set up cinemas, their hours,
 // screens and seats; and choose who else is staff.
 export default function Admin() {
-  const { user } = useUser();
+  const { user, isSignedOut } = useUser();
   useTitle("Admin");
 
   return (
@@ -36,7 +36,7 @@ export default function Admin() {
         <Manage />
       ) : user ? (
         <p className="none">This page is for cinema staff.</p>
-      ) : user === null ? (
+      ) : isSignedOut ? (
         <Auth />
       ) : (
         <p className="none" role="status">

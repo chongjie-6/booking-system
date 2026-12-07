@@ -32,7 +32,7 @@ const appearance = {
 const fonts = [{ cssSrc: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600&display=swap" }];
 
 export default function Checkout({ showtime, seats }: { showtime: Showtime; seats: Seat[] }) {
-  const { user } = useUser();
+  const { user, isSignedOut } = useUser();
   const navigate = useNavigate();
   const back = useBack();
   const onBack = () => back(`/sessions/${showtime.id}`);
@@ -193,7 +193,7 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
               </button>
             )}
           </div>
-        ) : user === null ? (
+        ) : isSignedOut ? (
           <Auth />
         ) : (
           <p className="none" role="status">
