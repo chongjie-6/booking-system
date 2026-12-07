@@ -4,7 +4,8 @@ import { api, loaded } from "@/lib/api";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
 import { ticketShowtime, type UserBooking } from "@/lib/data";
-import { useTitle, type Entry } from "@/lib/routes";
+import { useTitle } from "@/hooks/title";
+import type { Entry } from "@/lib/routes";
 
 // Straight after booking, this tab's history holds the booking. Opened from a link, it's fetched; signed out, it can't be.
 export default function Done() {

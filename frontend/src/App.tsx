@@ -1,26 +1,18 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useState } from "react";
 import {
   Link,
   Navigate,
   Route,
   Routes,
-  matchPath,
   useLocation,
   useNavigate,
-  useNavigationType,
-  useParams,
 } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, releaseHold, useMovies, useSoon, type User } from "@/lib/api";
+import { api, type User } from "@/lib/api";
 import { Auth } from "@/components/Auth";
-import { findShowtime, type Showtime } from "@/lib/data";
 import { Drawer } from "@/components/Drawer";
-import { MoviesStatus } from "@/components/MoviesStatus";
+import { Location } from "@/components/Location";
+import { Session } from "@/components/Session";
 import Checkout from "@/app/sessions/[eventID]/checkout/page";
 import Done from "@/app/bookings/[ref]/page";
 import Home from "@/app/page";
@@ -29,12 +21,16 @@ import Account from "@/app/account/page";
 import Admin from "@/app/admin/page";
 import SeatPicker from "@/app/sessions/[eventID]/page";
 import Sessions from "@/app/sessions/page";
-import { useTitle, type Entry } from "@/lib/routes";
+import type { Entry } from "@/lib/routes";
 
 // Reset and verification emails link to /#reset=<token> and /#verify=<token>. Read the token once, then drop it from
 // the address bar and history.
 const hash = new URLSearchParams(location.hash.slice(1));
-const linkMode = hash.has("verify") ? "verify" : hash.has("reset") ? "reset" : undefined;
+const linkMode = hash.has("verify")
+  ? "verify"
+  : hash.has("reset")
+    ? "reset"
+    : undefined;
 const linkToken = linkMode && hash.get(linkMode)!;
 if (linkMode)
   history.replaceState(null, "", location.pathname + location.search);
@@ -42,49 +38,17 @@ if (linkMode)
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
-  const navigationType = useNavigationType();
   const entry = location.state as Entry | null;
   const [signingIn, setSigningIn] = useState(!!linkMode);
   const [drawerOpens, setDrawerOpens] = useState(0);
   const client = useQueryClient();
-  // undefined while the first lookup runs, null when signed out. Signing in and out set it directly.
-  const userQuery = useQuery<User | null>({ queryKey: ["/user"], queryFn: () => api.get<User>("/user") });
+  const userQuery = useQuery<User | null>({
+    queryKey: ["/user"],
+    queryFn: () => api.get<User>("/user"),
+  });
   const user = userQuery.isError ? null : userQuery.data;
   const setUser = (u: User | null) => client.setQueryData(["/user"], u);
   const [signOutFailed, setSignOutFailed] = useState(false);
-  const [shown, setShown] = useState(location);
-  const [leftDone, setLeftDone] = useState(false);
-  const previous = useRef(location);
-
-  // Back from a confirmation goes to the films, not to a seat map where the user's seats are now booked.
-  if (shown !== location) {
-    setShown(location);
-    setLeftDone(
-      navigationType === "POP" && shown.pathname.startsWith("/bookings/"),
-    );
-  }
-
-  // A layout effect, so a hold is released before the seat map's own effect asks which seats are taken.
-  useLayoutEffect(() => {
-    const from = previous.current;
-    previous.current = location;
-    if (from.pathname === location.pathname) return;
-
-    // Leaving checkout any way but by booking releases the holds, so other people can take the seats straight away.
-    const checkout = matchPath("/sessions/:eventID/checkout", from.pathname);
-    const held = (from.state as Entry | null)?.seats;
-    if (checkout && held && user && !location.pathname.startsWith("/bookings/"))
-      releaseHold(
-        checkout.params.eventID!,
-        held.map((s) => s.seatID),
-      );
-
-    // Move focus to the new heading so screen readers announce it.
-    window.scrollTo(0, 0);
-    document
-      .querySelector<HTMLElement>("main h1")
-      ?.focus({ preventScroll: true });
-  }, [location, user]);
 
   function back(fallback: string) {
     if (entry?.pushed) navigate(-1);
@@ -128,7 +92,9 @@ export default function App() {
           </div>
         ) : (
           user === null && (
-            <button className="link signin" onClick={() => {
+            <button
+              className="link signin"
+              onClick={() => {
                 setDrawerOpens((n) => n + 1);
                 setSigningIn(true);
               }}
@@ -169,9 +135,7 @@ export default function App() {
         </Drawer>
       )}
 
-      {leftDone ? (
-        <Navigate to="/" replace />
-      ) : (
+      <Location user={user}>
         <Routes>
           <Route path="/" element={<Home />} />
           {["/movies", "/movies/:movie"].map((path) => (
@@ -250,45 +214,10 @@ export default function App() {
             path="/admin"
             element={<Admin user={user} onSignedIn={setUser} />}
           />
-          <Route
-            path="/bookings/:ref"
-            element={<Done />}
-          />
+          <Route path="/bookings/:ref" element={<Done />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      )}
+      </Location>
     </>
-  );
-}
-
-// Finds the session named in the URL, or says why it can't.
-function Session({
-  title,
-  children,
-}: {
-  title: string;
-  children: (showtime: Showtime) => ReactNode;
-}) {
-  const { eventID = "" } = useParams();
-  const { movies: showing, retry: onRetry } = useMovies();
-  const soon = useSoon();
-  // Every film with a showing, so a coming-soon film's sessions can be booked too.
-  const movies = showing && soon && [...showing, ...soon];
-  const showtime = movies && findShowtime(movies, eventID);
-  useTitle(title);
-  if (showtime) return children(showtime);
-  return (
-    <main>
-      <h1 tabIndex={-1}>{title}</h1>
-      <MoviesStatus movies={movies} onRetry={onRetry} />
-      {movies && (
-        <p className="none">
-          This session isn't on any more.{" "}
-          <Link className="link" to="/">
-            See what's showing
-          </Link>
-        </p>
-      )}
-    </main>
   );
 }

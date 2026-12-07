@@ -1,5 +1,4 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import type { Movie } from '@/lib/data'
+import type { UseQueryResult } from '@tanstack/react-query'
 
 export type User = { userID: string; userRole: string; firstName: string; lastName: string; email: string; pendingEmail?: string | null }
 
@@ -61,19 +60,6 @@ export const api = {
 // A query's data as the pages check it: undefined while loading (or trying again), null if it failed.
 export const loaded = <T>(q: UseQueryResult<T>): T | null | undefined =>
   q.data !== undefined ? q.data : q.isError && !q.isFetching ? null : undefined
-
-// The listings every page shares through the query cache, fetched once per visit: they don't go stale on their own, and
-// admin edits invalidate them.
-export function useMovies() {
-  const query = useQuery({ queryKey: ['/movies'], queryFn: () => api.get<Movie[]>('/movies'), staleTime: Infinity })
-  return { movies: loaded(query), retry: () => query.refetch() }
-}
-
-// Coming soon is nice to have, so a failure just leaves it empty.
-export function useSoon() {
-  const query = useQuery({ queryKey: ['/movies/coming-soon'], queryFn: () => api.get<Movie[]>('/movies/coming-soon'), staleTime: Infinity })
-  return query.isError ? [] : query.data
-}
 
 // Set when the user leaves checkout. The seat map waits for it, so the user's own seats don't come back as taken.
 export let releasing: Promise<unknown> = Promise.resolve()

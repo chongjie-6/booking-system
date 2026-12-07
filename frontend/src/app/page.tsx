@@ -1,12 +1,12 @@
 import { Link } from "react-router";
 import { savedCinemas } from "@/lib/data";
-import { useMovies, useSoon } from "@/lib/api";
+import { useMovies, useSoon } from "@/hooks/movies";
 import { Carousel } from "@/components/Carousel";
 import { Hero } from "@/components/Hero";
 import { MoviesStatus } from "@/components/MoviesStatus";
 import { QuickBook } from "@/components/QuickBook";
 import { TmdbCredit } from "@/components/Poster";
-import { useTitle } from "@/lib/routes";
+import { useTitle } from "@/hooks/title";
 
 export default function Home() {
   const { movies, retry: onRetry } = useMovies();

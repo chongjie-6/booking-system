@@ -12,8 +12,8 @@ import {
 import { MoviesStatus } from "@/components/MoviesStatus";
 import { Poster, TmdbCredit } from "@/components/Poster";
 import { QuickBook } from "@/components/QuickBook";
-import { useTitle } from "@/lib/routes";
-import { useMovies } from "@/lib/api";
+import { useTitle } from "@/hooks/title";
+import { useMovies } from "@/hooks/movies";
 
 // What the quick-book bar found: each film with its sessions, by cinema then day.
 export default function Sessions() {

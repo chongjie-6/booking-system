@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, loaded, type User } from "@/lib/api";
 import { Auth, Field } from "@/components/Auth";
 import { Status } from "@/components/Status";
-import { useDelete, useForm } from "@/lib/form";
+import { useDelete, useForm } from "@/hooks/form";
 import { Venues } from "@/app/admin/venues";
 import {
   formatDay,
@@ -20,7 +20,7 @@ import {
   type StaffMember,
   type Surcharge,
 } from "@/lib/data";
-import { useTitle } from "@/lib/routes";
+import { useTitle } from "@/hooks/title";
 
 // Staff check bookings in at the door; manage films, showings, formats and seat surcharges; set up cinemas, their hours,
 // screens and seats; and choose who else is staff.

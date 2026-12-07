@@ -11,12 +11,12 @@ import {
   showtimesFor,
   upcomingDays,
 } from "@/lib/data";
-import { useMovies, useSoon } from "@/lib/api";
+import { useMovies, useSoon } from "@/hooks/movies";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Drawer } from "@/components/Drawer";
 import { MoviesStatus } from "@/components/MoviesStatus";
 import { Poster, TmdbCredit } from "@/components/Poster";
-import { useTitle } from "@/lib/routes";
+import { useTitle } from "@/hooks/title";
 
 export default function Films() {
   const { movies, retry: onRetry } = useMovies();

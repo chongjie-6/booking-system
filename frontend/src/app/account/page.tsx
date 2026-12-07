@@ -4,10 +4,10 @@ import { Link } from "react-router";
 import { api, loaded, type User } from "@/lib/api";
 import { Auth, Field } from "@/components/Auth";
 import { Status } from "@/components/Status";
-import { useForm } from "@/lib/form";
+import { useForm } from "@/hooks/form";
 import { Ticket } from "@/components/Ticket";
 import { canCancel, splitBookings, ticketShowtime, type UserBooking } from "@/lib/data";
-import { useTitle } from "@/lib/routes";
+import { useTitle } from "@/hooks/title";
 
 export default function Account({
   user,
