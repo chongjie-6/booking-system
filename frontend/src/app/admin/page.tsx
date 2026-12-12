@@ -62,7 +62,14 @@ function Manage() {
         api.get<Surcharge[]>("/admin/surcharges"),
         api.get<AdminCinema[]>("/admin/cinemas"),
         api.get<StaffMember[]>("/admin/staff"),
-      ]).then(([movies, rooms, formats, surcharges, cinemas, staff]) => ({ movies, rooms, formats, surcharges, cinemas, staff })),
+      ]).then(([movies, rooms, formats, surcharges, cinemas, staff]) => ({
+        movies,
+        rooms,
+        formats,
+        surcharges,
+        cinemas,
+        staff,
+      })),
   });
 
   function saved() {
@@ -101,14 +108,25 @@ function Manage() {
       <section>
         <h2>Films</h2>
         {data.movies.length ? (
-          data.movies.map((m) => <Film key={m.movieID} movie={m} rooms={data.rooms} formats={data.formats} onSaved={saved} />)
+          data.movies.map((m) => (
+            <Film
+              key={m.movieID}
+              movie={m}
+              rooms={data.rooms}
+              formats={data.formats}
+              onSaved={saved}
+            />
+          ))
         ) : (
           <p className="none">No films yet.</p>
         )}
       </section>
       <section>
         <h2>Formats and prices</h2>
-        <p className="rule">A seat costs its showing's format price plus its seat type's surcharge. Bookings keep what they paid.</p>
+        <p className="rule">
+          A seat costs its showing's format price plus its seat type's
+          surcharge. Bookings keep what they paid.
+        </p>
         <ul className="showings">
           {data.formats.map((f) => (
             <FormatItem key={f.formatID} format={f} onSaved={saved} />
@@ -144,13 +162,18 @@ function Film({
   formats: Format[];
   onSaved: () => void;
 }) {
-  const remove = useDelete(`/admin/movies/${movie.movieID}`, `Delete ${movie.title}?`, onSaved);
+  const remove = useDelete(
+    `/admin/movies/${movie.movieID}`,
+    `Delete ${movie.title}?`,
+    onSaved,
+  );
   const n = movie.showings.length;
 
   return (
     <details className="admin-film">
       <summary>
-        <strong>{movie.title}</strong> {movie.rating} · {n} upcoming showing{n === 1 ? "" : "s"}
+        <strong>{movie.title}</strong> {movie.rating} · {n} upcoming showing
+        {n === 1 ? "" : "s"}
         {movie.featured && " · featured"}
       </summary>
       <div className="admin-film-body">
@@ -165,14 +188,26 @@ function Film({
         {n ? (
           <ul className="showings">
             {movie.showings.map((s) => (
-              <Showing key={s.eventID} movieID={movie.movieID} showing={s} rooms={rooms} formats={formats} onSaved={onSaved} />
+              <Showing
+                key={s.eventID}
+                movieID={movie.movieID}
+                showing={s}
+                rooms={rooms}
+                formats={formats}
+                onSaved={onSaved}
+              />
             ))}
           </ul>
         ) : (
           <p className="none">None.</p>
         )}
         <h3>Add a showing</h3>
-        <ShowingForm movieID={movie.movieID} rooms={rooms} formats={formats} onSaved={onSaved} />
+        <ShowingForm
+          movieID={movie.movieID}
+          rooms={rooms}
+          formats={formats}
+          onSaved={onSaved}
+        />
       </div>
     </details>
   );
@@ -206,7 +241,8 @@ function Showing({
   return (
     <li>
       <p>
-        {when} · {showing.room} · {showing.format} · {n} seat{n === 1 ? "" : "s"} sold
+        {when} · {showing.room} · {showing.format} · {n} seat
+        {n === 1 ? "" : "s"} sold
       </p>
       {n ? (
         <div className="row-actions">
@@ -218,7 +254,11 @@ function Showing({
         </div>
       ) : (
         <div className="row-actions">
-          <button className="link" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+          <button
+            className="link"
+            onClick={() => setEditing(!editing)}
+            aria-expanded={editing}
+          >
             {editing ? "Stop editing" : "Edit"}
           </button>
           <button className="link" onClick={remove.run} disabled={remove.busy}>
@@ -227,12 +267,26 @@ function Showing({
           <Status error={remove.error} notice="" />
         </div>
       )}
-      {editing && <ShowingForm movieID={movieID} showing={showing} rooms={rooms} formats={formats} onSaved={onSaved} />}
+      {editing && (
+        <ShowingForm
+          movieID={movieID}
+          showing={showing}
+          rooms={rooms}
+          formats={formats}
+          onSaved={onSaved}
+        />
+      )}
     </li>
   );
 }
 
-function MovieForm({ movie, onSaved }: { movie?: AdminMovie; onSaved: () => void }) {
+function MovieForm({
+  movie,
+  onSaved,
+}: {
+  movie?: AdminMovie;
+  onSaved: () => void;
+}) {
   const { busy, error, notice, run } = useForm({});
 
   return (
@@ -261,23 +315,71 @@ function MovieForm({ movie, onSaved }: { movie?: AdminMovie; onSaved: () => void
       }}
     >
       <div className="pair">
-        <Field label="Title" name="title" required pattern=".*\S.*" maxLength={200} defaultValue={movie?.title} />
-        <Field label="Genre" name="genre" required pattern=".*\S.*" maxLength={100} defaultValue={movie?.genre} />
+        <Field
+          label="Title"
+          name="title"
+          required
+          pattern=".*\S.*"
+          maxLength={200}
+          defaultValue={movie?.title}
+        />
+        <Field
+          label="Genre"
+          name="genre"
+          required
+          pattern=".*\S.*"
+          maxLength={100}
+          defaultValue={movie?.genre}
+        />
       </div>
       <div className="pair">
-        <Field label="Runtime (minutes)" name="runtimeMinutes" type="number" required min={1} max={600} defaultValue={movie?.runtimeMinutes} />
-        <Field label="Rating, e.g. M" name="rating" required pattern=".*\S.*" maxLength={10} defaultValue={movie?.rating} />
+        <Field
+          label="Runtime (minutes)"
+          name="runtimeMinutes"
+          type="number"
+          required
+          min={1}
+          max={600}
+          defaultValue={movie?.runtimeMinutes}
+        />
+        <Field
+          label="Rating, e.g. M"
+          name="rating"
+          required
+          pattern=".*\S.*"
+          maxLength={10}
+          defaultValue={movie?.rating}
+        />
       </div>
       <div>
-        <Field label="TMDB ID (optional)" name="tmdbID" type="number" min={1} defaultValue={movie?.tmdbID ?? undefined} />
-        <p className="rule">With a TMDB ID, the poster, trailer, synopsis and runtime come from TMDB within a minute.</p>
+        <Field
+          label="TMDB ID (optional)"
+          name="tmdbID"
+          type="number"
+          min={1}
+          defaultValue={movie?.tmdbID ?? undefined}
+        />
+        <p className="rule">
+          With a TMDB ID, the poster, trailer, synopsis and runtime come from
+          TMDB within a minute.
+        </p>
       </div>
       <label className="plain">
         <span>Synopsis</span>
-        <textarea name="synopsis" rows={3} maxLength={2000} defaultValue={movie?.synopsis} />
+        <textarea
+          name="synopsis"
+          rows={3}
+          maxLength={2000}
+          defaultValue={movie?.synopsis}
+        />
       </label>
       <label className="check">
-        <input type="checkbox" name="featured" defaultChecked={movie?.featured} /> Feature in the home page banner
+        <input
+          type="checkbox"
+          name="featured"
+          defaultChecked={movie?.featured}
+        />{" "}
+        Feature in the home page banner
       </label>
       <Status error={error} notice={notice} />
       <button className="primary" disabled={busy}>
@@ -346,7 +448,9 @@ function ShowingForm({
             type="datetime-local"
             name="startsAt"
             required
-            defaultValue={showing && wallTime(new Date(showing.startsAt), showing.timeZone)}
+            defaultValue={
+              showing && wallTime(new Date(showing.startsAt), showing.timeZone)
+            }
           />
         </label>
       </div>
@@ -371,9 +475,19 @@ function ShowingForm({
   );
 }
 
-function FormatItem({ format, onSaved }: { format: Format; onSaved: () => void }) {
+function FormatItem({
+  format,
+  onSaved,
+}: {
+  format: Format;
+  onSaved: () => void;
+}) {
   const [editing, setEditing] = useState(false);
-  const remove = useDelete(`/admin/formats/${format.formatID}`, `Delete the ${format.name} format?`, onSaved);
+  const remove = useDelete(
+    `/admin/formats/${format.formatID}`,
+    `Delete the ${format.name} format?`,
+    onSaved,
+  );
 
   return (
     <li>
@@ -381,7 +495,11 @@ function FormatItem({ format, onSaved }: { format: Format; onSaved: () => void }
         {format.name} · {money.format(format.basePriceCents / 100)} a seat
       </p>
       <div className="row-actions">
-        <button className="link" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+        <button
+          className="link"
+          onClick={() => setEditing(!editing)}
+          aria-expanded={editing}
+        >
           {editing ? "Stop editing" : "Edit"}
         </button>
         <button className="link" onClick={remove.run} disabled={remove.busy}>
@@ -394,7 +512,13 @@ function FormatItem({ format, onSaved }: { format: Format; onSaved: () => void }
   );
 }
 
-function FormatForm({ format, onSaved }: { format?: Format; onSaved: () => void }) {
+function FormatForm({
+  format,
+  onSaved,
+}: {
+  format?: Format;
+  onSaved: () => void;
+}) {
   const { busy, error, notice, run } = useForm({});
 
   return (
@@ -403,7 +527,10 @@ function FormatForm({ format, onSaved }: { format?: Format; onSaved: () => void 
       onSubmit={(e) => {
         const form = e.currentTarget;
         run(e, async (f) => {
-          const body = { name: f.name.trim(), basePriceCents: Math.round(Number(f.price) * 100) };
+          const body = {
+            name: f.name.trim(),
+            basePriceCents: Math.round(Number(f.price) * 100),
+          };
           if (format) await api.put(`/admin/formats/${format.formatID}`, body);
           else {
             await api.post("/admin/formats", body);
@@ -415,7 +542,14 @@ function FormatForm({ format, onSaved }: { format?: Format; onSaved: () => void 
       }}
     >
       <div className="pair">
-        <Field label="Name, e.g. IMAX" name="name" required pattern=".*\S.*" maxLength={50} defaultValue={format?.name} />
+        <Field
+          label="Name, e.g. IMAX"
+          name="name"
+          required
+          pattern=".*\S.*"
+          maxLength={50}
+          defaultValue={format?.name}
+        />
         <Field
           label="Price per seat ($)"
           name="price"
@@ -436,7 +570,13 @@ function FormatForm({ format, onSaved }: { format?: Format; onSaved: () => void 
 }
 
 // One form for every seat type's surcharge; saving sends each of them.
-function SurchargeForm({ surcharges, onSaved }: { surcharges: Surcharge[]; onSaved: () => void }) {
+function SurchargeForm({
+  surcharges,
+  onSaved,
+}: {
+  surcharges: Surcharge[];
+  onSaved: () => void;
+}) {
   const { busy, error, notice, run } = useForm({});
 
   return (
@@ -446,7 +586,9 @@ function SurchargeForm({ surcharges, onSaved }: { surcharges: Surcharge[]; onSav
         run(e, async (f) => {
           await Promise.all(
             surcharges.map((s) =>
-              api.put(`/admin/surcharges/${s.seatType}`, { surchargeCents: Math.round(Number(f[s.seatType]) * 100) }),
+              api.put(`/admin/surcharges/${s.seatType}`, {
+                surchargeCents: Math.round(Number(f[s.seatType]) * 100),
+              }),
             ),
           );
           onSaved();
@@ -454,7 +596,9 @@ function SurchargeForm({ surcharges, onSaved }: { surcharges: Surcharge[]; onSav
         })
       }
     >
-      <p className="rule">Added to the format's price for each seat of that type.</p>
+      <p className="rule">
+        Added to the format's price for each seat of that type.
+      </p>
       <div className="pair">
         {surcharges.map((s) => (
           <Field
@@ -479,16 +623,29 @@ function SurchargeForm({ surcharges, onSaved }: { surcharges: Surcharge[]; onSav
 }
 
 // Lists who can use this page, and lets staff add or remove others (but not themselves, so someone always can).
-function Staff({ staff, onSaved }: { staff: StaffMember[]; onSaved: () => void }) {
+function Staff({
+  staff,
+  onSaved,
+}: {
+  staff: StaffMember[];
+  onSaved: () => void;
+}) {
   const me = useUser().user!.userID;
   const { busy, error, notice, run } = useForm({});
 
   return (
     <>
-      <p className="rule">A change reaches someone's session within 15 minutes.</p>
+      <p className="rule">
+        A change reaches someone's session within 15 minutes.
+      </p>
       <ul className="showings">
         {staff.map((s) => (
-          <StaffItem key={s.userID} member={s} me={s.userID === me} onSaved={onSaved} />
+          <StaffItem
+            key={s.userID}
+            member={s}
+            me={s.userID === me}
+            onSaved={onSaved}
+          />
         ))}
       </ul>
       <form
@@ -504,7 +661,12 @@ function Staff({ staff, onSaved }: { staff: StaffMember[]; onSaved: () => void }
           });
         }}
       >
-        <Field label="Email of an account to make staff" name="email" type="email" required />
+        <Field
+          label="Email of an account to make staff"
+          name="email"
+          type="email"
+          required
+        />
         <Status error={error} notice={notice} />
         <button className="secondary" disabled={busy}>
           {busy ? "Adding…" : "Make staff"}
@@ -514,8 +676,20 @@ function Staff({ staff, onSaved }: { staff: StaffMember[]; onSaved: () => void }
   );
 }
 
-function StaffItem({ member, me, onSaved }: { member: StaffMember; me: boolean; onSaved: () => void }) {
-  const remove = useDelete(`/admin/staff/${member.userID}`, `Remove ${member.name} from staff?`, onSaved);
+function StaffItem({
+  member,
+  me,
+  onSaved,
+}: {
+  member: StaffMember;
+  me: boolean;
+  onSaved: () => void;
+}) {
+  const remove = useDelete(
+    `/admin/staff/${member.userID}`,
+    `Remove ${member.name} from staff?`,
+    onSaved,
+  );
 
   return (
     <li>
@@ -542,7 +716,12 @@ function CheckIn() {
   const [found, setFound] = useState<DoorBooking[]>();
   const [checkError, setCheckError] = useState("");
   const { busy, error, notice, run } = useForm({});
-  const look = async (r: string) => setFound(await api.get<DoorBooking[]>(`/admin/bookings?ref=${encodeURIComponent(r)}`));
+  const look = async (r: string) =>
+    setFound(
+      await api.get<DoorBooking[]>(
+        `/admin/bookings?ref=${encodeURIComponent(r)}`,
+      ),
+    );
 
   async function checkIn(b: DoorBooking) {
     setCheckError("");
@@ -567,13 +746,23 @@ function CheckIn() {
           })
         }
       >
-        <Field label="Booking reference" name="ref" required pattern="\s*[0-9A-Fa-f]{8}\s*" title="8 letters and digits, e.g. 3F9A01BC" />
+        <Field
+          label="Booking reference"
+          name="ref"
+          required
+          pattern="\s*[0-9A-Fa-f]{8}\s*"
+          title="8 letters and digits, e.g. 3F9A01BC"
+        />
         <Status error={error} notice={notice} />
         <button className="primary" disabled={busy}>
           {busy ? "Finding…" : "Find booking"}
         </button>
       </form>
-      {found && !found.length && <p className="none">No booking with that reference for a showing that's still on.</p>}
+      {found && !found.length && (
+        <p className="none">
+          No booking with that reference for a showing that's still on.
+        </p>
+      )}
       {found && found.length > 0 && (
         <ul className="showings">
           {found.map((b) => {
@@ -581,15 +770,21 @@ function CheckIn() {
             return (
               <li key={b.bookingID}>
                 <p>
-                  <strong>{b.name}</strong> · {b.title} · {formatDay(start, b.timeZone)}, {formatTime(start, b.timeZone)} ·{" "}
-                  {b.room} · Seats {b.seats.join(", ")}
+                  <strong>{b.name}</strong> · {b.title} ·{" "}
+                  {formatDay(start, b.timeZone)},{" "}
+                  {formatTime(start, b.timeZone)} · {b.room} · Seats{" "}
+                  {b.seats.join(", ")}
                 </p>
                 {b.checkedInAt ? (
-                  <p className="rule">Checked in at {formatTime(new Date(b.checkedInAt), b.timeZone)}.</p>
+                  <p className="rule">
+                    Checked in at{" "}
+                    {formatTime(new Date(b.checkedInAt), b.timeZone)}.
+                  </p>
                 ) : (
                   <div className="row-actions">
                     <button className="link" onClick={() => checkIn(b)}>
-                      Check in {b.seats.length} {b.seats.length === 1 ? "person" : "people"}
+                      Check in {b.seats.length}{" "}
+                      {b.seats.length === 1 ? "person" : "people"}
                     </button>
                   </div>
                 )}
