@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import { api, releasing } from "@/lib/api";
 import type { Entry } from "@/lib/routes";
 import { useBack } from "@/hooks/back";
@@ -22,44 +23,26 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
   const navigate = useNavigate();
   const back = useBack();
   const onBack = () => back("/");
-  const [seats, onSeats] = useState<Seat[]>(
-    () => (location.state as Entry | null)?.seats ?? [],
-  );
-  // undefined while loading, null if it failed
-  const [all, setAll] = useState<Seat[] | null>();
-  const [attempt, setAttempt] = useState(0);
+  // Fetched afresh on each visit, as other people are booking too. Leaving cancels it, so coming back never gets an
+  // answer from while the user's own seats were held.
+  const { isPending, data: all, refetch } = useQuery({
+    queryKey: [`/events/${showtime.id}/seats`],
+    queryFn: ({ signal }) => releasing.then(() => api.get<Seat[]>(`/events/${showtime.id}/seats`, signal)),
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  const taken = new Set(all?.filter((s) => s.taken).map((s) => s.seatID));
+  // The chosen seats live in this page's history entry, so refresh, and Back from checkout, return with them.
+  const entry = location.state as Entry | null;
+  const seats = (entry?.seats ?? []).filter((s) => !taken.has(s.seatID));
   // The seats the user arrived with, e.g. coming back from checkout, and which of those someone else has taken since.
-  const [arrivedWith] = useState(seats);
-  const [lost, setLost] = useState<Seat[]>([]);
+  const [arrivedWith] = useState(entry?.seats ?? []);
+  const lost = arrivedWith.filter((s) => taken.has(s.seatID));
   const atMax = seats.length >= MAX_SEATS;
   const types = new Set(all?.map((s) => s.type));
   const priceOf = (type: Seat["type"]) =>
     money.format((all?.find((s) => s.type === type)?.priceCents ?? 0) / 100);
   const soldOut = !!all?.length && all.every((s) => s.taken);
-
-  useEffect(() => {
-    releasing
-      .then(() => api.get<Seat[]>(`/events/${showtime.id}/seats`))
-      .then(
-        (all) => {
-          setAll(all);
-          const taken = new Set(
-            all.filter((s) => s.taken).map((s) => s.seatID),
-          );
-          setLost(arrivedWith.filter((s) => taken.has(s.seatID)));
-          onSeats((seats) => seats.filter((s) => !taken.has(s.seatID)));
-        },
-        () => setAll(null),
-      );
-  }, [showtime.id, arrivedWith, attempt]);
-
-  // Keep the seats in this page's history entry, so refresh, and Back from checkout, return with them.
-  useEffect(() => {
-    const entry = location.state as Entry | null;
-    const ids = (seats?: Seat[]) => seats?.map((s) => s.seatID).join();
-    if (ids(entry?.seats) !== ids(seats))
-      navigate(location, { replace: true, state: { ...entry, seats } });
-  }, [location, navigate, seats]);
 
   // The API sends seats ordered by row then number. Each row runs from seat 1 to the screen's highest number, with a gap
   // wherever a number has no seat (an aisle, say), so the columns line up.
@@ -72,14 +55,14 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
   const places = (row: Seat[]) => Array.from({ length: width }, (_, i) => row.find((s) => s.number === i + 1));
 
   function toggle(seat: Seat) {
-    onSeats((seats) => {
-      if (seats.some((s) => s.seatID === seat.seatID))
-        return seats.filter((s) => s.seatID !== seat.seatID);
-      if (seats.length >= MAX_SEATS) return seats;
-      return [...seats, seat].sort(
-        (a, b) => a.row.localeCompare(b.row) || a.number - b.number,
-      );
-    });
+    const selected = seats.some((s) => s.seatID === seat.seatID);
+    if (!selected && atMax) return;
+    const next = selected
+      ? seats.filter((s) => s.seatID !== seat.seatID)
+      : [...seats, seat].sort(
+          (a, b) => a.row.localeCompare(b.row) || a.number - b.number,
+        );
+    navigate(location, { replace: true, state: { ...entry, seats: next } });
   }
 
   return (
@@ -106,21 +89,15 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
           </div>
         </header>
 
-        {all === undefined && (
+        {isPending && (
           <p className="none" role="status">
             Loading seats…
           </p>
         )}
-        {all === null && (
+        {!isPending && !all && (
           <p className="error" role="alert">
             Couldn't load the seats.{" "}
-            <button
-              className="link"
-              onClick={() => {
-                setAll(undefined);
-                setAttempt((a) => a + 1);
-              }}
-            >
+            <button className="link" onClick={() => refetch()}>
               Try again
             </button>
           </p>

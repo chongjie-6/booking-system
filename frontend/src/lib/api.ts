@@ -36,6 +36,7 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const send = () =>
     fetch(path, {
@@ -45,6 +46,7 @@ async function request<T>(
       headers:
         body === undefined ? undefined : { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     }).catch(() => {
       throw new ApiError(
         0,
@@ -79,7 +81,8 @@ async function request<T>(
 }
 
 export const api = {
-  get: <T = unknown>(path: string) => request<T>("GET", path),
+  get: <T = unknown>(path: string, signal?: AbortSignal) =>
+    request<T>("GET", path, undefined, signal),
   post: <T = unknown>(path: string, body?: unknown) =>
     request<T>("POST", path, body),
   put: <T = unknown>(path: string, body?: unknown) =>

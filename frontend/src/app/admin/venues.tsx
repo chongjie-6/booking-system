@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
@@ -368,40 +369,57 @@ function RoomForm({ cinemaID, onSaved }: { cinemaID: string; onSaved: () => void
   );
 }
 
+// Loads a screen's seats to edit, afresh each time it's opened.
+export function SeatEditor({ roomID, onSaved }: { roomID: string; onSaved: () => void }) {
+  const { isPending, data: seats, refetch } = useQuery({
+    queryKey: [`/admin/rooms/${roomID}/seats`],
+    queryFn: () => api.get<RoomSeat[]>(`/admin/rooms/${roomID}/seats`),
+    gcTime: 0,
+  });
+
+  if (isPending)
+    return (
+      <p className="none" role="status">
+        Loading seats…
+      </p>
+    );
+  if (!seats)
+    return (
+      <p className="error" role="alert">
+        Couldn't load the seats.{" "}
+        <button className="link" onClick={() => refetch()}>
+          Try again
+        </button>
+      </p>
+    );
+  return <SeatForm roomID={roomID} seats={seats} onSaved={onSaved} />;
+}
+
 // A screen's seats as a grid of places to click; each click makes the place the chosen kind. Rows and seats per row
 // grow or shrink the grid, and saving sends the seats inside it.
-export function SeatEditor({ roomID, onSaved }: { roomID: string; onSaved: () => void }) {
-  // Each place's kind, by e.g. "A-1"; undefined while loading, null if it failed. A place with no entry is a standard
-  // seat, so growing the grid adds seats, and shrinking it then growing it back brings back what was there.
-  const [kinds, setKinds] = useState<Map<string, Kind> | null>();
-  const [sold, setSold] = useState(new Set<string>());
-  const [size, setSize] = useState({ rows: 0, cols: 0 });
+function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[]; onSaved: () => void }) {
+  const [size, setSize] = useState({
+    rows: Math.max(0, ...seats.map((s) => ROWS.indexOf(s.row) + 1)),
+    cols: Math.max(0, ...seats.map((s) => s.number)),
+  });
+  // Each place's kind, by e.g. "A-1". A place with no entry is a standard seat, so growing the grid adds seats, and
+  // shrinking it then growing it back brings back what was there.
+  const [kinds, setKinds] = useState(() => {
+    // Places in the grid without a seat are gaps.
+    const saved = new Map<string, Kind>();
+    for (const row of ROWS.slice(0, size.rows)) for (let n = 1; n <= size.cols; n++) saved.set(`${row}-${n}`, "none");
+    for (const s of seats) saved.set(`${s.row}-${s.number}`, s.type);
+    return saved;
+  });
+  const sold = new Set(seats.filter((s) => s.sold).map((s) => `${s.row}-${s.number}`));
   const [brush, setBrush] = useState<Kind>("premium");
   const [paintError, setPaintError] = useState("");
-  const [attempt, setAttempt] = useState(0);
   const { busy, error, notice, run } = useForm({});
   const rows = [...ROWS.slice(0, size.rows)];
   const places = (row: string) => Array.from({ length: size.cols }, (_, i) => `${row}-${i + 1}`);
-  const kindAt = (place: string) => kinds?.get(place) ?? "standard";
+  const kindAt = (place: string) => kinds.get(place) ?? "standard";
   const label = (place: string) => place.replace("-", "");
   const clamp = (value: string, max: number) => Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
-
-  useEffect(() => {
-    api.get<RoomSeat[]>(`/admin/rooms/${roomID}/seats`).then(
-      (seats) => {
-        const rows = Math.max(0, ...seats.map((s) => ROWS.indexOf(s.row) + 1));
-        const cols = Math.max(0, ...seats.map((s) => s.number));
-        // Places in the grid without a seat are gaps.
-        const next = new Map<string, Kind>();
-        for (const row of ROWS.slice(0, rows)) for (let n = 1; n <= cols; n++) next.set(`${row}-${n}`, "none");
-        for (const s of seats) next.set(`${s.row}-${s.number}`, s.type);
-        setKinds(next);
-        setSold(new Set(seats.filter((s) => s.sold).map((s) => `${s.row}-${s.number}`)));
-        setSize({ rows, cols });
-      },
-      () => setKinds(null),
-    );
-  }, [roomID, attempt]);
 
   function paint(place: string) {
     setPaintError("");
@@ -411,28 +429,6 @@ export function SeatEditor({ roomID, onSaved }: { roomID: string; onSaved: () =>
     }
     setKinds(new Map(kinds).set(place, brush));
   }
-
-  if (kinds === undefined)
-    return (
-      <p className="none" role="status">
-        Loading seats…
-      </p>
-    );
-  if (kinds === null)
-    return (
-      <p className="error" role="alert">
-        Couldn't load the seats.{" "}
-        <button
-          className="link"
-          onClick={() => {
-            setKinds(undefined);
-            setAttempt((a) => a + 1);
-          }}
-        >
-          Try again
-        </button>
-      </p>
-    );
 
   return (
     <form

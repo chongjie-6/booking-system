@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { X } from "lucide-react";
+import { useModal } from "@/hooks/dialog";
 
 // A modal panel that slides in from the right, or with className="modal" rises in the middle. Closes on Esc, the close button,
 // or a click on the backdrop.
@@ -14,12 +15,7 @@ export function Drawer({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    if (open) ref.current?.showModal();
-    else ref.current?.close();
-  }, [open]);
+  const ref = useModal(open);
 
   return (
     <dialog

@@ -1,66 +1,38 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
+import { useAutoTurn, usePlayingTrailer, useScrolledPast } from "@/hooks/hero";
 import { backdropURL, slug, type Movie } from "@/lib/data";
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // How far a swipe has to travel before it turns the slide, rather than springing back.
 const SWIPE_PX = 50;
-const AUTO_MS = 30_000;
 
 // Full-width banner for the featured films: a muted trailer playing behind the text, else the backdrop.
 // With several films it swipes like the carousel, looping past either end.
 export function Hero({ movies }: { movies: Movie[] }) {
   const [i, setI] = useState(0);
-  const ref = useRef<HTMLElement>(null);
-  // True once the banner has scrolled up behind the masthead, which then turns solid.
-  const [past, setPast] = useState(false);
+  // Once the banner has scrolled up behind the masthead, the masthead turns solid.
+  const [ref, past] = useScrolledPast();
   // How far the slides are being dragged, and the slide (-1, 0 or 1) they ease to once let go.
   const [dx, setDx] = useState(0);
   const [settle, setSettle] = useState<number | null>(null);
   // The film a dot was pressed for: it stands in as the slide being eased to.
   const [jump, setJump] = useState<number | null>(null);
   const drag = useRef({ active: false, moved: false, x: 0 });
-  // The trailer that YouTube says is playing. The player stays hidden until then, so a browser that can't play it
-  // (or blocks autoplay) keeps the backdrop instead of a black box.
-  const video = useRef<HTMLIFrameElement>(null);
-  const [playing, setPlaying] = useState<string>();
+  // The player stays hidden until its trailer is playing, so a browser that can't play it (or blocks autoplay) keeps
+  // the backdrop instead of a black box.
+  const [video, playing] = usePlayingTrailer();
   const n = movies.length;
   const loop = n > 1;
   const at = (k: number) =>
     jump !== null && k === settle ? movies[jump] : movies[(((i + k) % n) + n) % n];
-  const shown = n > 0;
   // The film being shown or eased to, so the dots move as soon as the slide does.
   const to = settle === null ? i : jump ?? (((i + settle) % n) + n) % n;
 
-  useEffect(() => {
-    if (!ref.current) return;
-    const masthead = document.querySelector(".masthead")?.clientHeight ?? 0;
-    const io = new IntersectionObserver(([e]) => setPast(!e.isIntersecting), {
-      rootMargin: `-${masthead}px 0px 0px`,
-    });
-    io.observe(ref.current);
-    return () => io.disconnect();
-  }, [shown]);
-
   // Moves on to the next film by itself; any swipe or dot press restarts the wait.
-  const auto = loop && !reducedMotion;
-  useEffect(() => {
-    if (!auto || settle !== null || dx) return;
-    const t = setTimeout(() => setSettle(1), AUTO_MS);
-    return () => clearTimeout(t);
-  }, [auto, i, settle, dx]);
+  useAutoTurn(loop && !reducedMotion && settle === null && !dx, () => setSettle(1));
 
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      const v = video.current;
-      if (!v || e.source !== v.contentWindow || typeof e.data !== "string") return;
-      if (JSON.parse(e.data).info?.playerState === 1) setPlaying(v.dataset.key);
-    };
-    addEventListener("message", onMessage);
-    return () => removeEventListener("message", onMessage);
-  }, []);
-
-  if (!shown) return null;
+  if (!n) return null;
 
   const finish = (dir: number) => {
     setI((j) => jump ?? (((j + dir) % n) + n) % n);

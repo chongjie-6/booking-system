@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SeatEditor } from "./venues";
 
 afterEach(() => {
@@ -24,7 +25,11 @@ it("edits a screen's seats: types, gaps, size, and never removing a sold seat", 
   });
   vi.stubGlobal("fetch", fetch);
   const onSaved = vi.fn();
-  render(<SeatEditor roomID="r1" onSaved={onSaved} />);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SeatEditor roomID="r1" onSaved={onSaved} />
+    </QueryClientProvider>,
+  );
 
   expect(await screen.findByRole("button", { name: "B2: No seat (a gap or aisle)" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "A3: Premium seat" })).toBeTruthy();
