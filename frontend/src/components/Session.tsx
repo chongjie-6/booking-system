@@ -17,7 +17,7 @@ export function Session({
   const { movies: showing, retry: onRetry } = useMovies();
   const soon = useSoon();
   // Every film with a showing, so a coming-soon film's sessions can be booked too.
-  const movies = showing && soon && { ...showing, ...soon };
+  const movies = showing && soon && [...showing, ...soon];
   const showtime = movies && findShowtime(movies, eventID);
   useTitle(title);
   if (showtime) return children(showtime);
