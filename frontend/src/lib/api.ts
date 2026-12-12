@@ -28,6 +28,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const send = () =>
     fetch(path, {
       method,
+      // Pages share URLs with the API (e.g. /movies), so Back would show a stored response's JSON instead of the page.
+      cache: 'no-store',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     }).catch(() => {
