@@ -16,7 +16,10 @@ export default function Home() {
   return (
     <>
       <Hero movies={movies?.filter((m) => m.featured) ?? []} />
-      <QuickBook movies={movies} initial={{ cinemas: savedCinemas(), movies: [], days: [], times: [] }} />
+      <QuickBook
+        movies={movies}
+        initial={{ cinemas: savedCinemas(), movies: [], days: [], times: [] }}
+      />
       <main>
         <div className="section-head">
           <h1 tabIndex={-1}>Now showing</h1>
