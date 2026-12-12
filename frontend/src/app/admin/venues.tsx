@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Field } from "@/components/Auth";
+import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
 import { useDelete, useForm } from "@/hooks/form";
 import {

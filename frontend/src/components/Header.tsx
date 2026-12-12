@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { UserRound } from "lucide-react";
 import { api } from "@/lib/api";
 import { useUser } from "@/hooks/user";
-import { Auth } from "@/components/Auth";
+import { Auth } from "@/components/auth/Auth";
 import { Drawer } from "@/components/Drawer";
 
 // Reset and verification emails link to /#reset=<token> and /#verify=<token>. Read the token once, then drop it from

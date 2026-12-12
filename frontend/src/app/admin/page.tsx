@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, loaded } from "@/lib/api";
-import { Auth, Field } from "@/components/Auth";
+import { Auth } from "@/components/auth/Auth";
+import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
 import { useDelete, useForm } from "@/hooks/form";
 import { useUser } from "@/hooks/user";

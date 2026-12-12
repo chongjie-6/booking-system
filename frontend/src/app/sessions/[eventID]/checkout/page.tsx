@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from "@stripe/stripe-js";
 import { api, ApiError, type User } from "@/lib/api";
-import { Auth } from "@/components/Auth";
+import { Auth } from "@/components/auth/Auth";
 import { useBack } from "@/hooks/back";
 import { useUser } from "@/hooks/user";
 import { money, totalCents, type Seat, type Showtime } from "@/lib/data";
