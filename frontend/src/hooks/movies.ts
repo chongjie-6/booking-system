@@ -9,8 +9,17 @@ export function useMovies() {
   return { movies: loaded(query), retry: () => query.refetch() }
 }
 
-// Coming soon is nice to have, so a failure just leaves it empty.
+const useSoonQuery = () =>
+  useQuery({ queryKey: ['/movies/coming-soon'], queryFn: () => api.get<Movie[]>('/movies/coming-soon'), staleTime: Infinity })
+
+// Beside other films, coming soon is nice to have, so a failure just leaves it empty.
 export function useSoon() {
-  const query = useQuery({ queryKey: ['/movies/coming-soon'], queryFn: () => api.get<Movie[]>('/movies/coming-soon'), staleTime: Infinity })
+  const query = useSoonQuery()
   return query.isError ? [] : query.data
+}
+
+// For the coming-soon page itself, which says when the films couldn't load.
+export function useSoonListing() {
+  const query = useSoonQuery()
+  return { movies: loaded(query), retry: () => query.refetch() }
 }

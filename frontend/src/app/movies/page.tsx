@@ -14,6 +14,7 @@ import {
 import { useMovies, useSoon } from "@/hooks/movies";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Drawer } from "@/components/Drawer";
+import { FilmList } from "@/components/FilmList";
 import { MoviesStatus } from "@/components/MoviesStatus";
 import { Poster, TmdbCredit } from "@/components/Poster";
 import { useTitle } from "@/hooks/title";
@@ -283,34 +284,7 @@ export default function Films() {
           <p className="none">Nothing is showing in the next few days.</p>
         )}
 
-        {!movieSlug && (
-          <ul className="listing">
-            {movies?.map((movie) => (
-              <li key={movie.movieID} className="film">
-                <Link
-                  to={`/movies/${slug(movie.title)}`}
-                  tabIndex={-1}
-                  aria-hidden="true"
-                >
-                  <Poster movie={movie} />
-                </Link>
-                <div>
-                  <h2>
-                    <Link to={`/movies/${slug(movie.title)}`}>
-                      {movie.title}
-                    </Link>
-                  </h2>
-                  <p className="meta">
-                    <span>{movie.genre}</span>
-                    <span>{formatRuntime(movie.runtimeMinutes)}</span>
-                    <span className="rating">{movie.rating}</span>
-                  </p>
-                  <p className="synopsis">{movie.synopsis}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+        {!movieSlug && movies && <FilmList movies={movies} />}
       </main>
       {shown?.some((m) => m.posterPath) && <TmdbCredit />}
     </>

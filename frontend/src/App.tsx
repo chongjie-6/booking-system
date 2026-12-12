@@ -6,6 +6,7 @@ import Checkout from "@/app/sessions/[eventID]/checkout/page";
 import Done from "@/app/bookings/[ref]/page";
 import Home from "@/app/page";
 import Films from "@/app/movies/page";
+import ComingSoon from "@/app/movies/coming-soon/page";
 import Account from "@/app/account/page";
 import Admin from "@/app/admin/page";
 import SeatPicker from "@/app/sessions/[eventID]/page";
@@ -22,6 +23,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/movies" element={<Films />} />
+          <Route path="/movies/coming-soon" element={<ComingSoon />} />
           <Route path="/movies/:movie" element={<Films />} />
           <Route path="/sessions" element={<Sessions />} />
           <Route

@@ -33,6 +33,9 @@ export default function Home() {
           <section className="soon">
             <div className="section-head">
               <h2>Coming soon</h2>
+              <Link className="link" to="/movies/coming-soon">
+                See all ›
+              </Link>
             </div>
             <Carousel movies={soon} soon />
           </section>
