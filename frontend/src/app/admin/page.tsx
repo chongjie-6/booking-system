@@ -27,22 +27,30 @@ import { useTitle } from "@/hooks/title";
 // Staff check bookings in at the door; manage films, showings, formats and seat surcharges; set up cinemas, their hours,
 // screens and seats; and choose who else is staff.
 export default function Admin() {
-  const { user, isSignedOut } = useUser();
+  const { user, isSignedOut, isLoading, isError, refetch } = useUser();
   useTitle("Admin");
+  const isAdmin = user?.userRole === "admin";
 
   return (
     <main className="admin">
       <h1 tabIndex={-1}>Admin</h1>
-      {user?.userRole === "admin" ? (
-        <Manage />
-      ) : user ? (
-        <p className="none">This page is for cinema staff.</p>
-      ) : isSignedOut ? (
-        <Auth />
-      ) : (
+      {isLoading ? (
         <p className="none" role="status">
           Loading…
         </p>
+      ) : isError ? (
+        <p className="error" role="alert">
+          Couldn't reach the server.{" "}
+          <button className="link" onClick={() => refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : isSignedOut ? (
+        <Auth />
+      ) : isAdmin ? (
+        <Manage />
+      ) : (
+        <p className="none">This page is for cinema staff.</p>
       )}
     </main>
   );
