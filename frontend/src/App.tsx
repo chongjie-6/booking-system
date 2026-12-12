@@ -21,9 +21,8 @@ export default function App() {
       <Location>
         <Routes>
           <Route path="/" element={<Home />} />
-          {["/movies", "/movies/:movie"].map((path) => (
-            <Route key={path} path={path} element={<Films />} />
-          ))}
+          <Route path="/movies" element={<Films />} />
+          <Route path="/movies/:movie" element={<Films />} />
           <Route path="/sessions" element={<Sessions />} />
           <Route
             path="/sessions/:eventID"
@@ -38,7 +37,9 @@ export default function App() {
             element={
               chosen.length ? (
                 <Session title="Checkout">
-                  {(showtime) => <Checkout showtime={showtime} seats={chosen} />}
+                  {(showtime) => (
+                    <Checkout showtime={showtime} seats={chosen} />
+                  )}
                 </Session>
               ) : (
                 <Navigate to=".." relative="path" replace />
