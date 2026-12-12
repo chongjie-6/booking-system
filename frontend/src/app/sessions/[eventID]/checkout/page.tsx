@@ -6,6 +6,7 @@ import { Auth } from "@/components/auth/Auth";
 import { useBack } from "@/hooks/back";
 import { useUser } from "@/hooks/user";
 import { money, totalCents, type Seat, type Showtime } from "@/lib/data";
+import { Still, TmdbCredit } from "@/components/Poster";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
 
@@ -200,8 +201,12 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
             Loading…
           </p>
         )}
-        <Ticket showtime={showtime} seats={seats} totalCents={price} />
+        <div>
+          <Still path={showtime.movie.backdropPath} />
+          <Ticket showtime={showtime} seats={seats} totalCents={price} />
+        </div>
       </div>
+      {showtime.movie.backdropPath && <TmdbCredit />}
     </main>
   );
 }

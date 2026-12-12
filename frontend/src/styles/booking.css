@@ -251,6 +251,10 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
+
+  .still {
+    margin-bottom: 16px;
+  }
 }
 
 /* Confirmation */
@@ -263,6 +267,12 @@
   > p {
     max-width: 52ch;
     color: var(--muted);
+  }
+
+  .next {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
   }
 
   .ticket {

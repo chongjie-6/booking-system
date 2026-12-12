@@ -40,6 +40,7 @@ const booking = (ref: string, startsAt: string): UserBooking => ({
   ref,
   eventID: "e",
   title: "Film",
+  backdropPath: "",
   startsAt,
   cinema: "Mildura",
   timeZone: "Australia/Melbourne",

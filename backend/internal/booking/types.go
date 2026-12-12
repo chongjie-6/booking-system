@@ -47,16 +47,17 @@ type lockedBooking struct {
 
 // UserBooking is one of the signed-in user's bookings (GET /bookings), with what its ticket shows.
 type UserBooking struct {
-	BookingID  string       `db:"booking_id" json:"bookingID"`
-	Ref        string       `db:"ref" json:"ref"`
-	EventID    string       `db:"event_id" json:"eventID"`
-	Title      string       `db:"title" json:"title"`
-	StartsAt   time.Time    `db:"starts_at" json:"startsAt"`
-	Cinema     string       `db:"cinema" json:"cinema"`
-	TimeZone   string       `db:"time_zone" json:"timeZone"` // the cinema's, which its times are shown in
-	Room       string       `db:"room" json:"room"`
-	TotalCents int          `db:"total_cents" json:"totalCents"` // what the seats sold for
-	Seats      []bookedSeat `db:"seats" json:"seats"`
+	BookingID    string       `db:"booking_id" json:"bookingID"`
+	Ref          string       `db:"ref" json:"ref"`
+	EventID      string       `db:"event_id" json:"eventID"`
+	Title        string       `db:"title" json:"title"`
+	BackdropPath string       `db:"backdrop_path" json:"backdropPath"` // TMDB image path, "" when there's none
+	StartsAt     time.Time    `db:"starts_at" json:"startsAt"`
+	Cinema       string       `db:"cinema" json:"cinema"`
+	TimeZone     string       `db:"time_zone" json:"timeZone"` // the cinema's, which its times are shown in
+	Room         string       `db:"room" json:"room"`
+	TotalCents   int          `db:"total_cents" json:"totalCents"` // what the seats sold for
+	Seats        []bookedSeat `db:"seats" json:"seats"`
 }
 
 // bookedSeat is a seat on a UserBooking, e.g. row "C", number 4.

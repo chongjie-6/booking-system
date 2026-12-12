@@ -1,7 +1,7 @@
 /* Ticket */
 
 .ticket {
-  --stub: 104px;
+  --stub: 132px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--stub);
   max-width: 520px;
@@ -34,7 +34,21 @@
   dd {
     margin: 0;
     font-weight: 600;
+    text-wrap: balance;
   }
+
+  @media (max-width: 480px) {
+    --stub: 104px;
+  }
+}
+
+.still {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 10px;
 }
 
 .ticket-main {
@@ -69,5 +83,9 @@
 .ref {
   /* Read out and typed in, so it stays in the plain sans. */
   font: 700 1.125rem/1.1 var(--sans);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.05em;
+
+  @media (max-width: 480px) {
+    font-size: 0.875rem;
+  }
 }

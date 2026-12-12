@@ -36,7 +36,7 @@ func TestListUserBookings(t *testing.T) {
 	}
 	alice := one(`INSERT INTO users (first_name, last_name, email) VALUES ('A', 'A', 'alice@list.test') RETURNING user_id`)
 	bob := one(`INSERT INTO users (first_name, last_name, email) VALUES ('B', 'B', 'bob@list.test') RETURNING user_id`)
-	movie := one(`INSERT INTO movies (title, genre, runtime_minutes, rating) VALUES ('Film', 'Drama', 90, 'M') RETURNING movie_id`)
+	movie := one(`INSERT INTO movies (title, genre, runtime_minutes, rating, backdrop_path) VALUES ('Film', 'Drama', 90, 'M', '/b.jpg') RETURNING movie_id`)
 	room := one(`WITH c AS (INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone)
 		VALUES ('List test', 200, '1 Test St', 'Perth', 'WA', 'AU', '6000', -31.95, 115.86, 'Australia/Perth') RETURNING cinema_id)
 		INSERT INTO rooms (cinema_id, name, capacity) SELECT cinema_id, 'List test screen', 3 FROM c RETURNING room_id`)
@@ -87,7 +87,7 @@ func TestListUserBookings(t *testing.T) {
 	if want := strings.ToUpper(b.BookingID[len(b.BookingID)-8:]); b.Ref != want {
 		t.Errorf("ref = %q, want %q as Create makes it", b.Ref, want)
 	}
-	if b.Title != "Film" || b.Cinema != "List test" || b.TimeZone != "Australia/Perth" || b.Room != "List test screen" ||
+	if b.Title != "Film" || b.BackdropPath != "/b.jpg" || b.Cinema != "List test" || b.TimeZone != "Australia/Perth" || b.Room != "List test screen" ||
 		b.TotalCents != 1500+1500+500+2*200 { // A3 is premium; the cinema adds 200 a seat
 		t.Errorf("booking = %+v", b)
 	}

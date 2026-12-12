@@ -80,6 +80,7 @@ export type UserBooking = {
   ref: string
   eventID: string
   title: string
+  backdropPath: string // TMDB image path, '' when there's none
   startsAt: string
   cinema: string
   timeZone: string

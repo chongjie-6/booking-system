@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "react-router";
 import { api, ApiError } from "@/lib/api";
+import { Still, TmdbCredit } from "@/components/Poster";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
 import { ticketShowtime, type UserBooking } from "@/lib/data";
@@ -20,6 +21,7 @@ export default function Done() {
     queryFn: () => api.get<UserBooking>(`/bookings/${encodeURIComponent(ref)}`),
     enabled: !!user && !booking,
   });
+  const still = booking ? booking.showtime.movie.backdropPath : fetched?.backdropPath;
   const missing = isSignedOut || (error instanceof ApiError && error.status === 404);
   useTitle(missing ? "Booking not found" : "Booking confirmed");
 
@@ -46,6 +48,7 @@ export default function Done() {
             {booking.name}, your tickets are on their way to {booking.email}.
             Show reference {booking.ref} at the door.
           </p>
+          <Still path={booking.showtime.movie.backdropPath} />
           <Ticket
             showtime={booking.showtime}
             seats={booking.seats}
@@ -56,6 +59,7 @@ export default function Done() {
       ) : fetched ? (
         <>
           <p>Your tickets were emailed to you. Show reference {fetched.ref} at the door.</p>
+          <Still path={fetched.backdropPath} />
           <Ticket showtime={ticketShowtime(fetched)} seats={fetched.seats} totalCents={fetched.totalCents} bookingRef={fetched.ref} />
         </>
       ) : error ? (
@@ -67,12 +71,15 @@ export default function Done() {
           Loading your booking…
         </p>
       )}
-      <Link className="primary" to="/">
-        Book another film
-      </Link>
-      <Link className="link" to="/account">
-        See all your bookings
-      </Link>
+      <div className="next">
+        <Link className="primary" to="/">
+          Book another film
+        </Link>
+        <Link className="secondary" to="/account">
+          See all your bookings
+        </Link>
+      </div>
+      {still && <TmdbCredit />}
     </main>
   );
 }

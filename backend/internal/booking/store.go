@@ -172,7 +172,8 @@ func dbLockBooking(ctx context.Context, tx pgx.Tx, bookingID, userID string, cut
 // all); returns the bookings or the database error.
 func dbListUserBookings(ctx context.Context, q db.Querier, userID, ref string) ([]UserBooking, error) {
 	rows, _ := q.Query(ctx, `
-	SELECT b.booking_id, upper(right(b.booking_id::text, 8)) AS ref, e.event_id, m.title, e.starts_at,
+	SELECT b.booking_id, upper(right(b.booking_id::text, 8)) AS ref, e.event_id, m.title,
+	COALESCE(m.backdrop_path, '') AS backdrop_path, e.starts_at,
 	c.name AS cinema, c.time_zone, r.name AS room, sum(bs.price_cents) AS total_cents,
 	json_agg(json_build_object('row', s.row_label, 'number', s.seat_number) ORDER BY s.row_label, s.seat_number) AS seats
 	FROM bookings b

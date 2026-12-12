@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { hue, posterURL, type Movie } from "@/lib/data";
+import { backdropURL, hue, posterURL, type Movie } from "@/lib/data";
 
 export function Poster({ movie }: { movie: Movie }) {
   return (
@@ -15,6 +15,11 @@ export function Poster({ movie }: { movie: Movie }) {
       )}
     </div>
   );
+}
+
+// The film's wide still, shown above a ticket. Takes its TMDB path; shows nothing without one.
+export function Still({ path }: { path: string }) {
+  return path && <img className="still" src={backdropURL(path)} alt="" />;
 }
 
 export function TmdbCredit() {
