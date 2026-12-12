@@ -8,6 +8,8 @@ export function useUser() {
     queryKey: ["/user"],
     queryFn: () => api.get<User>("/user"),
     staleTime: Infinity,
+    // The sign-in form calls this hook but only shows once the fetch has failed, so refetching on mount would loop.
+    retryOnMount: false,
   });
   const user = query.isError ? null : query.data;
   return {

@@ -53,3 +53,18 @@ it("offers cancelling only up to an hour before, and cancels after confirming", 
   expect(fetch).toHaveBeenCalledWith("/bookings/id-LATER", expect.objectContaining({ method: "DELETE" }));
   await vi.waitFor(() => expect(screen.queryByRole("heading", { name: "Film LATER" })).toBeNull());
 });
+
+it("asks for the user once when the server is down, though the sign-in form reads it too", async () => {
+  const fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <MemoryRouter>
+      <Account />
+    </MemoryRouter>,
+    { wrapper: withQueries },
+  );
+
+  await screen.findByRole("heading", { name: "Sign in" });
+  await new Promise((r) => setTimeout(r, 100));
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
