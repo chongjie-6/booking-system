@@ -24,7 +24,8 @@ func TestCalls(t *testing.T) {
 		r.ParseForm()
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/payment_intents":
-			if r.Form.Get("amount") != "3300" || r.Form.Get("currency") != "aud" || r.Form.Get("metadata[event_id]") != "e1" {
+			if r.Form.Get("amount") != "3300" || r.Form.Get("currency") != "aud" || r.Form.Get("metadata[event_id]") != "e1" ||
+				r.Form.Get("allowed_payment_method_types[]") != "card" || r.Form.Has("payment_method_types[]") {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}

@@ -59,7 +59,8 @@ func Enabled() bool { return os.Getenv("STRIPE_SECRET_KEY") != "" }
 // CreatePaymentIntent starts a card payment in Australian dollars. Takes a context, the amount in cents and metadata
 // (each value at most 500 characters); returns the intent, whose ClientSecret the page pays with, or the error.
 func CreatePaymentIntent(ctx context.Context, amountCents int, metadata map[string]string) (PaymentIntent, error) {
-	form := url.Values{"amount": {strconv.Itoa(amountCents)}, "currency": {"aud"}, "payment_method_types[]": {"card"}}
+	// Not left to the Dashboard: checkout can't handle methods that redirect (Klarna) or settle later (BECS).
+	form := url.Values{"amount": {strconv.Itoa(amountCents)}, "currency": {"aud"}, "allowed_payment_method_types[]": {"card"}}
 	for k, v := range metadata {
 		form.Set("metadata["+k+"]", v)
 	}
