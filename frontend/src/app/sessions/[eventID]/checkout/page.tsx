@@ -164,7 +164,7 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
                 Loading the card form…
               </p>
             )}
-            {heldUntil && !shown && (
+            {heldUntil && status !== 409 && status !== 404 && (
               <HoldTimer
                 until={heldUntil}
                 onExtend={() => setHolds((h) => h + 1)}
