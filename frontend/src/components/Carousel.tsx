@@ -19,8 +19,8 @@ export function Carousel({
   const anim = useRef({ running: false, raf: 0, from: 0, to: 0 });
   const idle = useRef(0);
   const touching = useRef(false);
-  // Enough copies that the viewport (at most ~5 cards wide) never runs past the last one.
-  const copies = 2 + Math.ceil(5 / movies.length);
+  // Enough copies that a 4K-wide window (~17 cards) never runs past the last one.
+  const copies = 2 + Math.ceil(17 / movies.length);
 
   const offset = (i: number) =>
     (track.current!.children[i] as HTMLElement).offsetLeft -
@@ -37,9 +37,8 @@ export function Carousel({
     stopSnap();
     const el = track.current!;
     const a = anim.current;
-    const step = offset(1);
     a.from = el.scrollLeft;
-    a.to = (Math.round(a.from / step) + by) * step;
+    a.to = offset(Math.round(a.from / offset(1)) + by);
     a.running = true;
     const ms = matchMedia("(prefers-reduced-motion: reduce)").matches
       ? 0
