@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { savedCinemas } from "@/lib/data";
-import { useMovies, useSoon } from "@/hooks/movies";
+import { useComingSoonMovies, useMovies } from "@/hooks/movies";
 import { Carousel } from "@/components/Carousel";
 import { Hero } from "@/components/Hero";
 import { MoviesStatus } from "@/components/MoviesStatus";
@@ -9,8 +9,8 @@ import { TmdbCredit } from "@/components/Poster";
 import { useTitle } from "@/hooks/title";
 
 export default function Home() {
-  const { movies, retry: onRetry } = useMovies();
-  const soon = useSoon() ?? [];
+  const { movies, retry: onRetry, isLoading, isError } = useMovies();
+  const { movies: soon = [] } = useComingSoonMovies();
   useTitle("Now showing");
 
   return (
@@ -27,7 +27,7 @@ export default function Home() {
             See all ›
           </Link>
         </div>
-        <MoviesStatus movies={movies} onRetry={onRetry} />
+        <MoviesStatus movies={movies} isLoading={isLoading} isError={isError} onRetry={onRetry} />
         {movies?.length === 0 && (
           <p className="none">Nothing is showing in the next few days.</p>
         )}

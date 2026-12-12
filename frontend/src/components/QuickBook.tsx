@@ -31,7 +31,7 @@ const summary = (names: string[], none: string) =>
 
 // Search for sessions by cinema, then optionally film, day and time of day, one step at a time in a modal.
 // Find sessions opens /sessions with the search in the URL.
-export function QuickBook({ movies, initial }: { movies: Movie[] | null | undefined; initial: SessionSearch }) {
+export function QuickBook({ movies, initial }: { movies: Movie[] | undefined; initial: SessionSearch }) {
   const navigate = useNavigate();
   const [q, setQ] = useState(initial);
   const [open, setOpen] = useState(false);

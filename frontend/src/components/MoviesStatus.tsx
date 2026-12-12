@@ -1,19 +1,24 @@
 import type { Movie } from "@/lib/data";
 
+// Films already loaded stay up when a later refetch fails, so the error only shows without them.
 export function MoviesStatus({
   movies,
+  isLoading,
+  isError,
   onRetry,
 }: {
-  movies: Movie[] | null | undefined;
+  movies: Movie[] | undefined;
+  isLoading: boolean;
+  isError: boolean;
   onRetry: () => void;
 }) {
-  if (movies === undefined)
+  if (isLoading)
     return (
       <p className="none" role="status">
         Loading films…
       </p>
     );
-  if (movies === null)
+  if (isError && !movies)
     return (
       <p className="error" role="alert">
         Couldn't load the films.{" "}

@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
-import { api, loaded, type User } from "@/lib/api";
+import { api, type User } from "@/lib/api";
 import { Auth } from "@/components/auth/Auth";
 import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
@@ -51,33 +51,31 @@ export default function Account() {
 // Keyed by user, so someone signing in after someone else on this tab never sees the other's bookings.
 function Bookings() {
   const { userID } = useUser().user!;
-  const query = useQuery({
+  const { isPending, data: list, dataUpdatedAt: now, refetch } = useQuery({
     queryKey: ["/bookings", userID],
     queryFn: async () => (await api.get<UserBooking[] | null>("/bookings")) ?? [],
   });
-  const list = loaded(query);
   const [cancelling, setCancelling] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [cancelled, setCancelled] = useState("");
 
-  if (list === undefined)
+  if (isPending)
     return (
       <p className="none" role="status">
         Loading your bookings…
       </p>
     );
-  if (list === null)
+  if (!list)
     return (
       <p className="error" role="alert">
         Couldn't load your bookings.{" "}
-        <button className="link" onClick={() => query.refetch()}>
+        <button className="link" onClick={() => refetch()}>
           Try again
         </button>
       </p>
     );
 
   // now is when they loaded, which decides what's upcoming and what can still be cancelled.
-  const now = query.dataUpdatedAt;
   const { upcoming, past } = splitBookings(list, now);
 
   async function cancel(b: UserBooking) {
@@ -88,7 +86,7 @@ function Bookings() {
     try {
       await api.del(`/bookings/${b.bookingID}`);
       setCancelled(`Your booking for ${b.title} is cancelled. The refund takes 5 to 10 days to reach your card.`);
-      query.refetch();
+      refetch();
     } catch (err) {
       setCancelError((err as Error).message);
     } finally {

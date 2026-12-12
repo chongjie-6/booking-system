@@ -17,7 +17,7 @@ import { useMovies } from "@/hooks/movies";
 
 // What the quick-book bar found: each film with its sessions, by cinema then day.
 export default function Sessions() {
-  const { movies, retry: onRetry } = useMovies();
+  const { movies, retry: onRetry, isLoading, isError } = useMovies();
   const [params] = useSearchParams();
   const q = fromParams(params);
   useTitle("Sessions");
@@ -32,7 +32,7 @@ export default function Sessions() {
       <QuickBook key={params.toString()} movies={movies} initial={q} />
       <main>
         <h1 tabIndex={-1}>Sessions</h1>
-        <MoviesStatus movies={movies} onRetry={onRetry} />
+        <MoviesStatus movies={movies} isLoading={isLoading} isError={isError} onRetry={onRetry} />
         {movies && !films.length && (
           <p className="none">
             No sessions match. Try another cinema or day.{" "}

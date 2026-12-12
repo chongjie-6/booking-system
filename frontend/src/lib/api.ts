@@ -1,5 +1,3 @@
-import type { UseQueryResult } from "@tanstack/react-query";
-
 export type User = {
   userID: string;
   userRole: string;
@@ -46,9 +44,8 @@ async function request<T>(
       cache: "no-store",
       headers:
         body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: JSON.stringify(body),
     }).catch(() => {
-      // fetch only rejects when the request never got a response; its own message ("Failed to fetch") means nothing to users.
       throw new ApiError(
         0,
         "Couldn't reach the server. Check your connection and try again.",
@@ -57,8 +54,8 @@ async function request<T>(
 
   const seen = refreshes;
   let res = await send();
-  // A 401 from login means a wrong password, not an expired token. If another call refreshed since this one was sent,
-  // the new tokens are already in place, so just retry.
+
+  // Exclude the login page from the refresh loop
   if (
     res.status === 401 &&
     path !== "/auth/login" &&
@@ -92,10 +89,6 @@ export const api = {
   del: <T = unknown>(path: string, body?: unknown) =>
     request<T>("DELETE", path, body),
 };
-
-// A query's data as the pages check it: undefined while loading (or trying again), null if it failed.
-export const loaded = <T>(q: UseQueryResult<T>): T | null | undefined =>
-  q.data !== undefined ? q.data : q.isError && !q.isFetching ? null : undefined;
 
 // Set when the user leaves checkout. The seat map waits for it, so the user's own seats don't come back as taken.
 export let releasing: Promise<unknown> = Promise.resolve();

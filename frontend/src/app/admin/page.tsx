@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, loaded } from "@/lib/api";
+import { api } from "@/lib/api";
 import { Auth } from "@/components/auth/Auth";
 import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
@@ -52,7 +52,7 @@ function Manage() {
   const me = useUser().user!.userID;
   const client = useQueryClient();
   // Keyed by user, like the bookings, so one admin's view never shows for another signing in on this tab.
-  const query = useQuery({
+  const { isPending, data, refetch } = useQuery({
     queryKey: ["admin", me],
     queryFn: () =>
       Promise.all([
@@ -64,26 +64,25 @@ function Manage() {
         api.get<StaffMember[]>("/admin/staff"),
       ]).then(([movies, rooms, formats, surcharges, cinemas, staff]) => ({ movies, rooms, formats, surcharges, cinemas, staff })),
   });
-  const data = loaded(query);
 
   function saved() {
-    query.refetch();
+    refetch();
     // An edit can move a film between now showing and coming soon, so both public listings load afresh.
     client.invalidateQueries({ queryKey: ["/movies"] });
     client.invalidateQueries({ queryKey: ["/movies/coming-soon"] });
   }
 
-  if (data === undefined)
+  if (isPending)
     return (
       <p className="none" role="status">
         Loading…
       </p>
     );
-  if (data === null)
+  if (!data)
     return (
       <p className="error" role="alert">
         Couldn't load the admin data.{" "}
-        <button className="link" onClick={() => query.refetch()}>
+        <button className="link" onClick={() => refetch()}>
           Try again
         </button>
       </p>

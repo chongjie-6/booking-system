@@ -11,7 +11,7 @@ import {
   showtimesFor,
   upcomingDays,
 } from "@/lib/data";
-import { useMovies, useSoon } from "@/hooks/movies";
+import { useComingSoonMovies, useMovies } from "@/hooks/movies";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Drawer } from "@/components/Drawer";
 import { FilmList } from "@/components/FilmList";
@@ -20,14 +20,14 @@ import { Poster, TmdbCredit } from "@/components/Poster";
 import { useTitle } from "@/hooks/title";
 
 export default function Films() {
-  const { movies, retry: onRetry } = useMovies();
-  const soon = useSoon();
+  const { movies, retry: onRetry, isLoading, isError } = useMovies();
+  const { movies: soon = [], isLoading: soonLoading } = useComingSoonMovies();
   const { movie: movieSlug } = useParams();
   const now = new Date();
   const shown = movieSlug
-    ? movies &&
-      soon &&
-      [...movies, ...soon].filter((m) => slug(m.title) === movieSlug)
+    ? movies && !soonLoading
+      ? [...movies, ...soon].filter((m) => slug(m.title) === movieSlug)
+      : undefined
     : movies;
   // A coming-soon film's days are the ones it has showings on, on each cinema's clock; anything else gets the next week.
   const opening = !!shown?.[0] && !movies?.includes(shown[0]);
@@ -271,7 +271,7 @@ export default function Films() {
           <h1 tabIndex={-1}>{movieSlug ? "Film" : "Now showing"}</h1>
         )}
 
-        <MoviesStatus movies={movies} onRetry={onRetry} />
+        <MoviesStatus movies={movies} isLoading={isLoading} isError={isError} onRetry={onRetry} />
         {movieSlug && shown?.length === 0 && (
           <p className="none">
             That film isn't showing any more.{" "}

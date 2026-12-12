@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "react-router";
-import { api, loaded } from "@/lib/api";
+import { api } from "@/lib/api";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
 import { ticketShowtime, type UserBooking } from "@/lib/data";
@@ -11,14 +11,11 @@ import type { Entry } from "@/lib/routes";
 export default function Done() {
   const { ref = "" } = useParams();
   const booking = (useLocation().state as Entry | null)?.booking;
-  // undefined while loading, null if it couldn't be fetched
-  const fetched = loaded(
-    useQuery({
-      queryKey: [`/bookings/${ref}`],
-      queryFn: () => api.get<UserBooking>(`/bookings/${encodeURIComponent(ref)}`),
-      enabled: !booking,
-    }),
-  );
+  const { data: fetched, error } = useQuery({
+    queryKey: [`/bookings/${ref}`],
+    queryFn: () => api.get<UserBooking>(`/bookings/${encodeURIComponent(ref)}`),
+    enabled: !booking,
+  });
   useTitle("Booking confirmed");
 
   return (
@@ -43,7 +40,7 @@ export default function Done() {
           <p>Your tickets were emailed to you. Show reference {fetched.ref} at the door.</p>
           <Ticket showtime={ticketShowtime(fetched)} seats={fetched.seats} totalCents={fetched.totalCents} bookingRef={fetched.ref} />
         </>
-      ) : fetched === null ? (
+      ) : error ? (
         <p>
           Your tickets were emailed to you. Show reference {ref} at the door.
         </p>
