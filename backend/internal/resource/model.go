@@ -59,11 +59,12 @@ type TicketType struct {
 
 // Seat is one seat in a showing's room. PriceCents is the format's price plus the seat type's surcharge, before any
 // ticket type's discount.
-// Taken means it's already booked for that showing.
+// Taken means it's already booked for that showing. Col is where it's drawn: the column, counting gaps such as aisles.
 type Seat struct {
 	SeatID     string `db:"seat_id" json:"seatID"`
 	Row        string `db:"row_label" json:"row"`
 	Number     int    `db:"seat_number" json:"number"`
+	Col        int    `db:"col" json:"col"`
 	Type       string `db:"seat_type" json:"type"`
 	PriceCents int    `db:"price_cents" json:"priceCents"`
 	Taken      bool   `db:"taken" json:"taken"`

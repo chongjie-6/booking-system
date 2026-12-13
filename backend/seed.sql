@@ -63,8 +63,8 @@ UNION ALL
 SELECT cinema_id, (now() AT TIME ZONE time_zone)::date + 6, '09:00', '02:00', 'Late-night marathon'
 FROM cinemas WHERE name = 'Melbourne Central';
 
-INSERT INTO seats (room_id, row_label, seat_number, seat_type)
-SELECT r.room_id, row_label, n,
+INSERT INTO seats (room_id, row_label, seat_number, col, seat_type)
+SELECT r.room_id, row_label, n, n,
     CASE
         WHEN row_label = 'A' AND n IN (1, 14) THEN 'wheelchair'
         WHEN row_label = 'A' AND n IN (2, 13) THEN 'companion'

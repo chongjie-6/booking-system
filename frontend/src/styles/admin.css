@@ -72,6 +72,24 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* A seat number or row letter in the seat editor changes the whole column or row. */
+.paint {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+
+  &:not(.row-label) {
+    width: var(--seat-size);
+  }
+
+  &:hover {
+    color: var(--paper);
+  }
+}
+
 .scanner {
   width: 100%;
   max-width: 420px;

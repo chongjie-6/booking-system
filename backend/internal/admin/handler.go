@@ -589,9 +589,9 @@ func ListSeats(w http.ResponseWriter, r *http.Request) {
 	response.Ok(w, seats, nil)
 }
 
-// SetSeats makes a screen's seats match a layout: seats left out are removed, new ones added, and every seat takes the
-// layout's type, which prices future bookings only. Seats that have been sold can't be removed. Takes the room ID in the
-// path and a seatsRequest body; responds 200, or 400 bad body or a seat twice, 404, 409 a sold seat removed, 500.
+// SetSeats makes a screen's seats match a layout, numbered from the left of each row past any aisles. Types price future
+// bookings only, and a row can't lose a sold seat. Takes the room ID in the path and a seatsRequest body; responds 200,
+// or 400 bad body or a seat twice, 404, 409 a sold seat removed, 500.
 func SetSeats(w http.ResponseWriter, r *http.Request) {
 	var req seatsRequest
 	if err := response.Bind(r, &req); err != nil {
@@ -599,12 +599,12 @@ func SetSeats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type place struct {
-		row    string
-		number int
+		row string
+		col int
 	}
 	seen := map[place]bool{}
 	for _, s := range req.Seats {
-		p := place{s.Row, s.Number}
+		p := place{s.Row, s.Col}
 		if seen[p] {
 			response.Error(w, errSeatTwice)
 			return

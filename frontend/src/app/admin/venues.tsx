@@ -395,39 +395,38 @@ export function SeatEditor({ roomID, onSaved }: { roomID: string; onSaved: () =>
   return <SeatForm roomID={roomID} seats={seats} onSaved={onSaved} />;
 }
 
-// A screen's seats as a grid of places to click; each click makes the place the chosen kind. Rows and seats per row
-// grow or shrink the grid, and saving sends the seats inside it.
+// A screen's seats as a grid of places to click; each click makes the place the chosen kind. Rows and places per row
+// grow or shrink the grid, and saving sends the seats inside it, which the server numbers.
 function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[]; onSaved: () => void }) {
   const [size, setSize] = useState({
     rows: Math.max(0, ...seats.map((s) => ROWS.indexOf(s.row) + 1)),
-    cols: Math.max(0, ...seats.map((s) => s.number)),
+    cols: Math.max(0, ...seats.map((s) => s.col)),
   });
-  // Each place's kind, by e.g. "A-1". A place with no entry is a standard seat, so growing the grid adds seats, and
-  // shrinking it then growing it back brings back what was there.
+  // Each place's kind, by row and column, e.g. "A-1". A place with no entry is a standard seat, so growing the grid adds
+  // seats, and shrinking it then growing it back brings back what was there.
   const [kinds, setKinds] = useState(() => {
     // Places in the grid without a seat are gaps.
     const saved = new Map<string, Kind>();
     for (const row of ROWS.slice(0, size.rows)) for (let n = 1; n <= size.cols; n++) saved.set(`${row}-${n}`, "none");
-    for (const s of seats) saved.set(`${s.row}-${s.number}`, s.type);
+    for (const s of seats) saved.set(`${s.row}-${s.col}`, s.type);
     return saved;
   });
-  const sold = new Set(seats.filter((s) => s.sold).map((s) => `${s.row}-${s.number}`));
+  // By number, which a sold seat keeps when an aisle moves it along.
+  const sold = new Set(seats.filter((s) => s.sold).map((s) => `${s.row}${s.number}`));
   const [brush, setBrush] = useState<Kind>("premium");
-  const [paintError, setPaintError] = useState("");
   const { busy, error, notice, run } = useForm({});
   const rows = [...ROWS.slice(0, size.rows)];
   const places = (row: string) => Array.from({ length: size.cols }, (_, i) => `${row}-${i + 1}`);
   const kindAt = (place: string) => kinds.get(place) ?? "standard";
-  const label = (place: string) => place.replace("-", "");
+  // As the server numbers them: from the left of each row, skipping gaps.
+  const numbers = new Map(rows.flatMap((row) => places(row).filter((p) => kindAt(p) !== "none").map((p, i) => [p, i + 1] as const)));
   const clamp = (value: string, max: number) => Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
 
-  function paint(place: string) {
-    setPaintError("");
-    if (brush === "none" && sold.has(place)) {
-      setPaintError(`${label(place)} has been sold, so it can't be removed. Give it another type instead.`);
-      return;
-    }
-    setKinds(new Map(kinds).set(place, brush));
+  const paint = (...places: string[]) => setKinds(new Map([...kinds, ...places.map((p) => [p, brush] as const)]));
+  // A seat type changes a whole row or column's seats and keeps its aisles, unless it's all aisle, which it fills.
+  function paintLine(line: string[]) {
+    const seated = line.filter((p) => kindAt(p) !== "none");
+    paint(...(brush === "none" || !seated.length ? line : seated));
   }
 
   return (
@@ -436,9 +435,9 @@ function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[
       onSubmit={(e) =>
         run(e, async () => {
           const seats = rows.flatMap((row) =>
-            places(row).flatMap((p) => {
+            places(row).flatMap((p, i) => {
               const kind = kindAt(p);
-              return kind === "none" ? [] : [{ row, number: Number(p.split("-")[1]), type: kind }];
+              return kind === "none" ? [] : [{ row, col: i + 1, type: kind }];
             }),
           );
           await api.put(`/admin/rooms/${roomID}/seats`, { seats });
@@ -453,7 +452,7 @@ function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[
           <input type="number" min={1} max={26} value={size.rows} onChange={(e) => setSize({ ...size, rows: clamp(e.target.value, 26) })} />
         </label>
         <label className="plain">
-          <span>Seats per row</span>
+          <span>Places per row</span>
           <input type="number" min={1} max={40} value={size.cols} onChange={(e) => setSize({ ...size, cols: clamp(e.target.value, 40) })} />
         </label>
         <label className="plain">
@@ -467,26 +466,50 @@ function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[
           </select>
         </label>
       </div>
+      <p className="rule">
+        Click ↓ or a row letter to change all of it: No seat runs an aisle through it. Seats are numbered from the left
+        of each row, skipping aisles.
+      </p>
       <div className="auditorium">
         <div className="screen" aria-hidden="true" />
         <div className="seats" role="group" aria-label="Seat layout">
+          <div className="row">
+            <span className="row-label" />
+            {Array.from({ length: size.cols }, (_, i) => i + 1).map((n) => (
+              <button
+                key={n}
+                type="button"
+                className="paint"
+                aria-label={`All of column ${n}`}
+                onClick={() => paintLine(rows.map((row) => `${row}-${n}`))}
+              >
+                ↓
+              </button>
+            ))}
+            <span className="row-label" />
+          </div>
           {rows.map((row) => (
             <div className="row" key={row}>
-              <span className="row-label" aria-hidden="true">
+              <button type="button" className="row-label paint" aria-label={`All of row ${row}`} onClick={() => paintLine(places(row))}>
                 {row}
-              </span>
-              {places(row).map((p) => {
+              </button>
+              {places(row).map((p, i) => {
                 const kind = kindAt(p);
+                const number = numbers.get(p);
                 return (
                   <button
                     key={p}
                     type="button"
                     className={kind === "none" ? "seat empty" : "seat"}
                     data-type={kind === "none" ? undefined : kind}
-                    aria-label={`${label(p)}: ${KINDS[kind]}${sold.has(p) ? ", sold" : ""}`}
+                    aria-label={
+                      number
+                        ? `${row}${number}: ${KINDS[kind]}${sold.has(`${row}${number}`) ? ", sold" : ""}`
+                        : `${row}, column ${i + 1}: ${KINDS[kind]}`
+                    }
                     onClick={() => paint(p)}
                   >
-                    {kind === "wheelchair" && "♿︎"}
+                    {kind === "wheelchair" ? "♿︎" : number}
                   </button>
                 );
               })}
@@ -497,7 +520,7 @@ function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[
           ))}
         </div>
       </div>
-      <Status error={error || paintError} notice={notice} />
+      <Status error={error} notice={notice} />
       <button className="primary" disabled={busy}>
         {busy ? "Saving…" : "Save seats"}
       </button>

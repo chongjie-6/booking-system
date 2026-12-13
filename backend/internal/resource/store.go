@@ -65,7 +65,7 @@ func dbListCinemas(ctx context.Context) ([]Cinema, error) {
 // Takes a context and event ID; returns the seats by row then number, or none if the showing doesn't exist.
 func dbListSeats(ctx context.Context, eventID string) ([]Seat, error) {
 	rows, _ := db.Pool.Query(ctx, `
-	SELECT s.seat_id, s.row_label, s.seat_number, s.seat_type,
+	SELECT s.seat_id, s.row_label, s.seat_number, s.col, s.seat_type,
 	f.base_price_cents + sts.surcharge_cents + c.surcharge_cents AS price_cents, bs.seat_id IS NOT NULL AS taken
 	FROM events e
 	JOIN event_formats f USING (format_id)

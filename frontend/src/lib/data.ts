@@ -54,7 +54,8 @@ export const formatKm = (km: number) => (km < 1 ? 'Under 1 km' : `${Math.round(k
 export type Seat = {
   seatID: string
   row: string
-  number: number
+  number: number // numbered from the left of the row, not counting gaps
+  col: number // where it's drawn: the column on the seat map, counting gaps such as aisles
   type: 'standard' | 'wheelchair' | 'companion' | 'premium'
   priceCents: number // the showing's format price plus the seat type's surcharge, before any ticket type's discount
   taken: boolean
@@ -146,7 +147,7 @@ export type AdminCinema = Omit<Cinema, 'opens' | 'closes' | 'note'> & {
   rooms: CinemaRoom[]
 }
 // GET /admin/rooms/{id}/seats. A sold seat can't be removed, only given another type.
-export type RoomSeat = { row: string; number: number; type: Seat['type']; sold: boolean }
+export type RoomSeat = { row: string; number: number; col: number; type: Seat['type']; sold: boolean }
 // GET /admin/staff
 export type StaffMember = { userID: string; name: string; email: string }
 

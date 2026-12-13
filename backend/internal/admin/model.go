@@ -41,7 +41,7 @@ var (
 	errNoRoom      = response.NewError(http.StatusNotFound, "That screen doesn't exist.")
 	errRoomName    = response.NewError(http.StatusConflict, "That cinema already has a screen with that name.")
 	errRoomUsed    = response.NewError(http.StatusConflict, "This screen has had showings, so it can't be deleted.")
-	errSeatSold    = response.NewError(http.StatusConflict, "Seats that have been sold can't be removed. Change their type instead, or set up a new screen.")
+	errSeatSold    = response.NewError(http.StatusConflict, "Seats are numbered from the left, so a row can't have fewer seats than its highest sold seat number. Add seats back, or set up a new screen.")
 	errSeatTwice   = response.NewError(http.StatusBadRequest, "A seat is in the layout twice.")
 	errNoAccount   = response.NewError(http.StatusNotFound, "There's no account with that email.")
 	errNotStaff    = response.NewError(http.StatusNotFound, "That person isn't staff.")

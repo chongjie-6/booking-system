@@ -13,10 +13,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const seat = (number: number, taken = false): Seat => ({
+const seat = (number: number, taken = false, col = number): Seat => ({
   seatID: `F${number}`,
   row: "F",
   number,
+  col,
   type: "standard",
   priceCents: 1650,
   taken,
@@ -91,4 +92,21 @@ it("loads the seats again after a failure", async () => {
   fireEvent.click(retry);
   expect(await screen.findByRole("button", { name: /seat 1,/ })).toBeTruthy();
   expect(screen.queryByText(/Couldn't load the seats/)).toBeNull();
+});
+
+it("draws each seat in its column, leaving aisles as gaps", async () => {
+  // F1, an aisle, F2 and F3, an aisle, then F4.
+  open(null, () => Response.json({ data: [seat(1), seat(2, false, 3), seat(3, false, 4), seat(4, false, 6)] }));
+
+  const row = (await screen.findByRole("button", { name: /seat 1,/ })).parentElement!;
+  expect([...row.children].map((c) => c.getAttribute("aria-label")?.match(/seat \d/)?.[0] ?? c.className)).toEqual([
+    "row-label",
+    "seat 1",
+    "seat-gap",
+    "seat 2",
+    "seat 3",
+    "seat-gap",
+    "seat 4",
+    "row-label",
+  ]);
 });

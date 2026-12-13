@@ -41,7 +41,7 @@ test.beforeAll(async () => {
     ), movie AS (
       INSERT INTO movies (title, genre, runtime_minutes, rating) VALUES ('The Test Film', 'Drama', 90, 'PG') RETURNING movie_id
     ), seats AS (
-      INSERT INTO seats (room_id, row_label, seat_number) SELECT room_id, 'A', n FROM room, generate_series(1, 8) n
+      INSERT INTO seats (room_id, row_label, seat_number, col) SELECT room_id, 'A', n, n FROM room, generate_series(1, 8) n
     )
     INSERT INTO events (movie_id, room_id, format_id, starts_at)
     SELECT movie_id, room_id, format_id, now() + interval '3 hours' FROM movie, room, format RETURNING event_id`)

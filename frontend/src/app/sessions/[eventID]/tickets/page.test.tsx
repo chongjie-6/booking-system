@@ -19,6 +19,7 @@ const chosen = (number: number, ticket = adult, priceCents = 1650): ChosenSeat =
   seatID: `F${number}`,
   row: "F",
   number,
+  col: number,
   type: "standard",
   priceCents,
   taken: false,

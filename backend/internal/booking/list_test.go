@@ -42,9 +42,9 @@ func TestListUserBookings(t *testing.T) {
 		INSERT INTO rooms (cinema_id, name, capacity) SELECT cinema_id, 'List test screen', 3 FROM c RETURNING room_id`)
 	seats := map[string]string{}
 	for _, n := range []int{1, 2} {
-		seats["A"+strconv.Itoa(n)] = one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', $2) RETURNING seat_id`, room, n)
+		seats["A"+strconv.Itoa(n)] = one(`INSERT INTO seats (room_id, row_label, seat_number, col) VALUES ($1, 'A', $2, $2) RETURNING seat_id`, room, n)
 	}
-	seats["A3"] = one(`INSERT INTO seats (room_id, row_label, seat_number, seat_type) VALUES ($1, 'A', 3, 'premium') RETURNING seat_id`, room)
+	seats["A3"] = one(`INSERT INTO seats (room_id, row_label, seat_number, col, seat_type) VALUES ($1, 'A', 3, 3, 'premium') RETURNING seat_id`, room)
 	if _, err := tx.Exec(ctx, `UPDATE seat_type_surcharges SET surcharge_cents = 500 WHERE seat_type = 'premium'`); err != nil {
 		t.Fatal(err)
 	}

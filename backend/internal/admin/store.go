@@ -2,7 +2,10 @@ package admin
 
 import (
 	"booking-system/pkg/db"
+	"cmp"
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -351,8 +354,8 @@ func dbCreateRoom(ctx context.Context, q db.Querier, r roomRequest) (string, err
 	WITH r AS (
 		INSERT INTO rooms (cinema_id, name, capacity) VALUES (@cinema_id, @name, @rows::int * @per_row::int) RETURNING room_id
 	), s AS (
-		INSERT INTO seats (room_id, row_label, seat_number)
-		SELECT r.room_id, chr(64 + i), n FROM r, generate_series(1, @rows) AS i, generate_series(1, @per_row) AS n
+		INSERT INTO seats (room_id, row_label, seat_number, col)
+		SELECT r.room_id, chr(64 + i), n, n FROM r, generate_series(1, @rows) AS i, generate_series(1, @per_row) AS n
 	)
 	SELECT room_id FROM r
 	`, pgx.NamedArgs{"cinema_id": r.CinemaID, "name": r.Name, "rows": r.Rows, "per_row": r.SeatsPerRow})
@@ -363,7 +366,7 @@ func dbCreateRoom(ctx context.Context, q db.Querier, r roomRequest) (string, err
 // context, querier and room ID; returns the seats (none if there's no such screen) or the database error.
 func dbListRoomSeats(ctx context.Context, q db.Querier, roomID string) ([]RoomSeat, error) {
 	rows, _ := q.Query(ctx, `
-	SELECT s.row_label, s.seat_number, s.seat_type,
+	SELECT s.row_label, s.seat_number, s.col, s.seat_type,
 	EXISTS (SELECT 1 FROM booking_seats bs WHERE bs.seat_id = s.seat_id AND bs.room_id = s.room_id) AS sold
 	FROM seats s
 	WHERE s.room_id = $1
@@ -372,18 +375,22 @@ func dbListRoomSeats(ctx context.Context, q db.Querier, roomID string) ([]RoomSe
 	return pgx.CollectRows(rows, pgx.RowToStructByName[RoomSeat])
 }
 
-// dbSetSeats makes a screen's seats match a layout: removes the seats not in it, adds the new ones, sets every seat's
-// type, and sets the screen's capacity to its seat count. Takes the transaction, room ID and seats; returns
-// pgx.ErrNoRows if there's no such screen, or the database error (23503 if a removed seat has been sold).
+// dbSetSeats makes a screen's seats match a layout, numbering each row from 1 at the left, skipping gaps. A seat is its
+// row and number, so an aisle can move it along and it keeps its bookings. Takes the transaction, room ID and seats;
+// returns pgx.ErrNoRows if there's no such screen, or the database error (23503 if a removed seat has been sold).
 func dbSetSeats(ctx context.Context, tx pgx.Tx, roomID string, seats []seatRequest) error {
 	if err := tx.QueryRow(ctx, `SELECT room_id FROM rooms WHERE room_id = $1 FOR UPDATE`, roomID).Scan(&roomID); err != nil {
 		return err
 	}
-	labels, numbers, types := make([]string, len(seats)), make([]int, len(seats)), make([]string, len(seats))
+	slices.SortFunc(seats, func(a, b seatRequest) int { return cmp.Or(strings.Compare(a.Row, b.Row), a.Col-b.Col) })
+	labels, numbers, cols, types := make([]string, len(seats)), make([]int, len(seats)), make([]int, len(seats)), make([]string, len(seats))
 	for i, s := range seats {
-		labels[i], numbers[i], types[i] = s.Row, s.Number, s.Type
+		labels[i], numbers[i], cols[i], types[i] = s.Row, 1, s.Col, s.Type
+		if i > 0 && s.Row == seats[i-1].Row {
+			numbers[i] = numbers[i-1] + 1
+		}
 	}
-	args := pgx.NamedArgs{"room_id": roomID, "rows": labels, "numbers": numbers, "types": types}
+	args := pgx.NamedArgs{"room_id": roomID, "rows": labels, "numbers": numbers, "cols": cols, "types": types}
 	if _, err := tx.Exec(ctx, `
 	DELETE FROM seats s
 	WHERE s.room_id = @room_id AND (s.row_label, s.seat_number) NOT IN (SELECT * FROM unnest(@rows::text[], @numbers::int[]))
@@ -391,9 +398,9 @@ func dbSetSeats(ctx context.Context, tx pgx.Tx, roomID string, seats []seatReque
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-	INSERT INTO seats (room_id, row_label, seat_number, seat_type)
-	SELECT @room_id, r, n, t::seat_type FROM unnest(@rows::text[], @numbers::int[], @types::text[]) AS x (r, n, t)
-	ON CONFLICT (room_id, row_label, seat_number) DO UPDATE SET seat_type = EXCLUDED.seat_type
+	INSERT INTO seats (room_id, row_label, seat_number, col, seat_type)
+	SELECT @room_id, r, n, c, t::seat_type FROM unnest(@rows::text[], @numbers::int[], @cols::int[], @types::text[]) AS x (r, n, c, t)
+	ON CONFLICT (room_id, row_label, seat_number) DO UPDATE SET col = EXCLUDED.col, seat_type = EXCLUDED.seat_type
 	`, args); err != nil {
 		return err
 	}

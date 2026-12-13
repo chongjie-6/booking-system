@@ -147,15 +147,16 @@ type nameRequest struct {
 	Name string `json:"name" validate:"required,max=50"`
 }
 
-// seatsRequest is a screen's whole seat layout. A position missing from it has no seat, which leaves a gap on the seat map.
+// seatsRequest is a screen's whole seat layout. A column missing from a row has no seat, which leaves a gap on the seat
+// map, e.g. an aisle. The server numbers the seats.
 type seatsRequest struct {
 	Seats []seatRequest `json:"seats" validate:"required,min=1,max=1040,dive"`
 }
 
 type seatRequest struct {
-	Row    string `json:"row" validate:"required,max=3,alpha,uppercase"`
-	Number int    `json:"number" validate:"min=1,max=99"`
-	Type   string `json:"type" validate:"oneof=standard wheelchair companion premium"`
+	Row  string `json:"row" validate:"required,max=3,alpha,uppercase"`
+	Col  int    `json:"col" validate:"min=1,max=99"`
+	Type string `json:"type" validate:"oneof=standard wheelchair companion premium"`
 }
 
 // staffRequest names the account to make staff.
@@ -205,10 +206,11 @@ type CinemaRoom struct {
 	Capacity int    `json:"capacity"`
 }
 
-// RoomSeat is a seat in a screen's layout. Sold means a booking has ever had it, so it can't be removed.
+// RoomSeat is a seat in a screen's layout, drawn in column Col. Sold means a booking has ever had it, so it can't be removed.
 type RoomSeat struct {
 	Row    string `db:"row_label" json:"row"`
 	Number int    `db:"seat_number" json:"number"`
+	Col    int    `db:"col" json:"col"`
 	Type   string `db:"seat_type" json:"type"`
 	Sold   bool   `db:"sold" json:"sold"`
 }

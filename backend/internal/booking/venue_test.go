@@ -56,7 +56,7 @@ func newVenue(t *testing.T) venue {
 	})
 	var seats []string
 	for _, n := range []int{1, 2, 3} {
-		seats = append(seats, one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', $2) RETURNING seat_id`, room, n))
+		seats = append(seats, one(`INSERT INTO seats (room_id, row_label, seat_number, col) VALUES ($1, 'A', $2, $2) RETURNING seat_id`, room, n))
 	}
 	return venue{alice, bob, full, child, seats, func(startsIn time.Duration) string {
 		return one(`INSERT INTO events (starts_at, room_id, movie_id, format_id) VALUES ($1, $2, $3, $4) RETURNING event_id`,

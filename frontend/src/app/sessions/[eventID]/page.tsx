@@ -57,15 +57,15 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
     money.format((all?.find((s) => s.type === type)?.priceCents ?? 0) / 100);
   const soldOut = !!all?.length && all.every((s) => s.taken);
 
-  // The API sends seats ordered by row then number. Each row runs from seat 1 to the screen's highest number, with a gap
-  // wherever a number has no seat (an aisle, say), so the columns line up.
+  // The API sends seats ordered by row then number. Each row runs from column 1 to the screen's widest, with a gap
+  // wherever a column has no seat (an aisle, say), so the columns line up.
   const rows: Seat[][] = [];
   for (const seat of all ?? []) {
     if (rows.at(-1)?.[0].row === seat.row) rows.at(-1)!.push(seat);
     else rows.push([seat]);
   }
-  const width = Math.max(0, ...(all ?? []).map((s) => s.number));
-  const places = (row: Seat[]) => Array.from({ length: width }, (_, i) => row.find((s) => s.number === i + 1));
+  const width = Math.max(0, ...(all ?? []).map((s) => s.col));
+  const places = (row: Seat[]) => Array.from({ length: width }, (_, i) => row.find((s) => s.col === i + 1));
 
   function toggle(seat: Seat) {
     const selected = seats.some((s) => s.seatID === seat.seatID);

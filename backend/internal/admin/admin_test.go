@@ -140,7 +140,7 @@ func TestShowings(t *testing.T) {
 		t.Fatalf("shorten film = %d, want 200", status)
 	}
 
-	seat := one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', 1) RETURNING seat_id`, room)
+	seat := one(`INSERT INTO seats (room_id, row_label, seat_number, col) VALUES ($1, 'A', 1, 1) RETURNING seat_id`, room)
 	booking := one(`INSERT INTO bookings (event_id, user_id) VALUES ($1, $2) RETURNING booking_id`, first, user)
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents)
 		VALUES ($1, $2, $3, $4, 'Child', 1500)`, booking, first, room, seat); err != nil {
@@ -504,12 +504,26 @@ func TestVenues(t *testing.T) {
 		t.Fatalf("reshape seats = %d, want 200", status)
 	}
 	seats, err := dbListRoomSeats(ctx, db.Pool, room)
-	if err != nil || len(seats) != 12 || seats[0] != (RoomSeat{"A", 1, "wheelchair", false}) ||
-		seats[5] != (RoomSeat{"B", 2, "premium", true}) || seats[10] != (RoomSeat{"C", 3, "standard", false}) ||
-		seats[11] != (RoomSeat{"D", 1, "standard", false}) {
+	if err != nil || len(seats) != 12 || seats[0] != (RoomSeat{"A", 1, 1, "wheelchair", false}) ||
+		seats[5] != (RoomSeat{"B", 2, 2, "premium", true}) || seats[10] != (RoomSeat{"C", 3, 3, "standard", false}) ||
+		seats[11] != (RoomSeat{"D", 1, 1, "standard", false}) {
 		t.Fatalf("seats after reshaping = %+v, %v", seats, err)
 	}
-	if status, _ := call(SetSeats, http.MethodPut, seatsRequest{slices.Delete(slices.Clone(reshaped), 5, 6)}, "id", room); status != http.StatusConflict {
+	// An aisle after B1, with a fifth column so row B keeps four seats: the sold B2 moves along and keeps its number.
+	// Sent back to front, as the server numbers by column, not by order.
+	aisle := slices.Concat(reshaped[:5], []seatRequest{{"B", 3, "premium"}, {"B", 4, "standard"}, {"B", 5, "standard"}}, reshaped[8:])
+	backward := slices.Clone(aisle)
+	slices.Reverse(backward)
+	if status, _ := call(SetSeats, http.MethodPut, seatsRequest{backward}, "id", room); status != http.StatusOK {
+		t.Fatalf("add an aisle = %d, want 200", status)
+	}
+	seats, err = dbListRoomSeats(ctx, db.Pool, room)
+	if err != nil || len(seats) != 12 || seats[4] != (RoomSeat{"B", 1, 1, "standard", false}) ||
+		seats[5] != (RoomSeat{"B", 2, 3, "premium", true}) || seats[7] != (RoomSeat{"B", 4, 5, "standard", false}) {
+		t.Fatalf("seats after an aisle = %+v, %v", seats, err)
+	}
+	// Leaving row B one seat removes B2.
+	if status, _ := call(SetSeats, http.MethodPut, seatsRequest{slices.Concat(aisle[:5], aisle[8:])}, "id", room); status != http.StatusConflict {
 		t.Fatalf("remove the sold seat = %d, want 409", status)
 	}
 	if status, _ := call(SetSeats, http.MethodPut, seatsRequest{append(slices.Clone(reshaped), reshaped[0])}, "id", room); status != http.StatusBadRequest {
