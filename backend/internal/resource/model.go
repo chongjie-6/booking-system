@@ -47,7 +47,17 @@ type Cinema struct {
 	Note     string  `db:"note" json:"note"`
 }
 
-// Seat is one seat in a showing's room. PriceCents is the format's price plus the seat type's surcharge.
+// TicketType is what a seat can be sold as, e.g. "Child", with what that takes off the seat's price. Note says who can
+// have one, e.g. "under 15"; "" when anyone can.
+type TicketType struct {
+	TicketTypeID  string `db:"ticket_type_id" json:"ticketTypeID"`
+	Name          string `db:"name" json:"name"`
+	Note          string `db:"note" json:"note"`
+	DiscountCents int    `db:"discount_cents" json:"discountCents"`
+}
+
+// Seat is one seat in a showing's room. PriceCents is the format's price plus the seat type's surcharge, before any
+// ticket type's discount.
 // Taken means it's already booked for that showing.
 type Seat struct {
 	SeatID     string `db:"seat_id" json:"seatID"`

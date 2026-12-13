@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,8 +86,9 @@ func TestPayAndCancel(t *testing.T) {
 	alice, bob, seats, event := v.alice, v.bob, v.seats, v.event
 	later, soon := event(3*time.Hour), event(30*time.Minute)
 	pay := func(id, eventID, userID string, amount int, seatIDs ...string) {
+		types := strings.Join(slices.Repeat([]string{v.full}, len(seatIDs)), ",")
 		fake.intents[id] = stripe.PaymentIntent{ID: id, Amount: amount, Status: "succeeded", Metadata: map[string]string{
-			"event_id": eventID, "user_id": userID, "seat_ids": strings.Join(seatIDs, ","),
+			"event_id": eventID, "user_id": userID, "seat_ids": strings.Join(seatIDs, ","), "ticket_type_ids": types,
 		}}
 	}
 	status := func(err error) int {
@@ -106,7 +108,7 @@ func TestPayAndCancel(t *testing.T) {
 	}
 	// The webhook racing the page: it checked for a booking just before the page's committed, so it finds its own
 	// seats taken. That must come back as the booking, not as a clash that refunds it.
-	if again, err := book(ctx, later, alice, seats[:2], fake.intents["pi_ok"]); err != nil || again != b {
+	if again, err := book(ctx, later, alice, seats[:2], []string{v.full, v.full}, fake.intents["pi_ok"]); err != nil || again != b {
 		t.Fatalf("book after the other path booked it = %+v, %v; want the same booking %+v", again, err, b)
 	}
 	// A payment this app didn't start, e.g. one taken in Stripe's dashboard, is neither booked nor refunded.
@@ -144,7 +146,13 @@ func TestPayAndCancel(t *testing.T) {
 	if _, err := confirm(ctx, "pi_cheap", later, bob); status(err) != http.StatusConflict {
 		t.Fatalf("confirm wrong amount = %v, want 409", err)
 	}
-	if want := []string{"pi_clash", "pi_cheap"}; strings.Join(fake.refunded, ",") != strings.Join(want, ",") {
+	// Paid across the deploy that added ticket types, so its metadata names none. It must not be left charged but unbooked.
+	pay("pi_untyped", later, bob, 1500, seats[2])
+	delete(fake.intents["pi_untyped"].Metadata, "ticket_type_ids")
+	if _, err := confirm(ctx, "pi_untyped", "", ""); err == nil || !strings.Contains(err.Error(), "refunded") {
+		t.Fatalf("confirm without ticket types = %v, want it refunded", err)
+	}
+	if want := []string{"pi_clash", "pi_cheap", "pi_untyped"}; strings.Join(fake.refunded, ",") != strings.Join(want, ",") {
 		t.Fatalf("refunded %v, want %v", fake.refunded, want)
 	}
 
@@ -160,7 +168,7 @@ func TestPayAndCancel(t *testing.T) {
 	if fake.refunded[len(fake.refunded)-1] != "pi_ok" {
 		t.Fatalf("cancel didn't refund pi_ok: %v", fake.refunded)
 	}
-	if f, err := checkSeats(ctx, db.Pool, later, seats[:2]); err != nil || f.Free != 2 {
+	if f, err := checkSeats(ctx, db.Pool, later, seats[:2], nil); err != nil || f.Free != 2 {
 		t.Fatalf("seats after cancel = %+v, %v; want both free", f, err)
 	}
 	if _, err := confirm(ctx, "pi_ok", "", ""); !errors.Is(err, errRefunded) {
@@ -194,13 +202,13 @@ func TestPayAndCancel(t *testing.T) {
 	if code := webhook(refunded(false)); code != http.StatusOK {
 		t.Fatalf("partial refund webhook = %d", code)
 	}
-	if f, _ := checkSeats(ctx, db.Pool, soon, seats[:1]); f.Free != 0 {
+	if f, _ := checkSeats(ctx, db.Pool, soon, seats[:1], nil); f.Free != 0 {
 		t.Fatalf("seat after a partial refund is free; want it still booked")
 	}
 	if code := webhook(refunded(true)); code != http.StatusOK {
 		t.Fatalf("full refund webhook = %d", code)
 	}
-	if f, err := checkSeats(ctx, db.Pool, soon, seats[:1]); err != nil || f.Free != 1 {
+	if f, err := checkSeats(ctx, db.Pool, soon, seats[:1], nil); err != nil || f.Free != 1 {
 		t.Fatalf("seat after a full refund = %+v, %v; want it free", f, err)
 	}
 }

@@ -80,6 +80,13 @@ func dbListSeats(ctx context.Context, eventID string) ([]Seat, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Seat])
 }
 
+// dbListTicketTypes fetches every ticket type, smallest discount first, so full price leads. Takes a context; returns
+// them or the database error.
+func dbListTicketTypes(ctx context.Context) ([]TicketType, error) {
+	rows, _ := db.Pool.Query(ctx, `SELECT ticket_type_id, name, note, discount_cents FROM ticket_types ORDER BY discount_cents, name`)
+	return pgx.CollectRows(rows, pgx.RowToStructByName[TicketType])
+}
+
 // dbUnfetchedMovies finds movies with a TMDB ID whose details haven't been fetched yet. Takes a context;
 // returns their TMDB IDs keyed by movie ID, or the database error.
 func dbUnfetchedMovies(ctx context.Context) (map[string]int, error) {

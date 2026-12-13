@@ -14,6 +14,7 @@ import {
   showtimesFor,
   slug,
   splitBookings,
+  ticketSummary,
   toParams,
   total,
   wallTime,
@@ -46,6 +47,7 @@ const booking = (ref: string, startsAt: string): UserBooking => ({
   timeZone: "Australia/Melbourne",
   room: "Screen 1",
   totalCents: 1500,
+  tickets: "1 Adult",
   seats: [{ row: "C", number: 4 }],
 });
 
@@ -142,8 +144,13 @@ describe("data", () => {
     expect(hoursToday({ opens: null, closes: null, note: "Christmas Day" })).toBe("Closed today · Christmas Day");
   });
 
-  it("formats seats and totals", () => {
+  it("formats seats, tickets and totals", () => {
+    const adult = { ticketTypeID: "a", name: "Adult", note: "", discountCents: 0 };
+    const child = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500 };
+    const free = { ticketTypeID: "f", name: "Carer", note: "", discountCents: 100000 };
     expect(seatLabel({ row: "C", number: 4 })).toBe("C4");
-    expect(total([{ priceCents: 1550 }, { priceCents: 1550 }, { priceCents: 1850 }])).toBe("$49.50");
+    expect(total([{ priceCents: 1550, ticket: child }, { priceCents: 1550, ticket: adult }, { priceCents: 1850, ticket: adult }])).toBe("$44.50");
+    expect(total([{ priceCents: 1550, ticket: free }])).toBe("$0.50"); // the least Stripe takes, as on the backend
+    expect(ticketSummary([{ ticket: child }, { ticket: adult }, { ticket: adult }])).toBe("2 Adult, 1 Child");
   });
 });

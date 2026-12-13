@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from "@stripe/stripe-js";
 import { api, type User } from "@/lib/api";
-import type { Seat } from "@/lib/data";
+import type { ChosenSeat } from "@/lib/data";
 
 type Payment = { clientSecret: string; publishableKey: string; amountCents: number };
 
@@ -27,7 +27,7 @@ const fonts = [{ cssSrc: "https://fonts.googleapis.com/css2?family=Inter+Tight:w
 export function useHold(
   user: User | null | undefined,
   eventID: string,
-  seats: Seat[],
+  seats: ChosenSeat[],
   setError: Dispatch<SetStateAction<Error | null>>,
 ) {
   const [heldUntil, setHeldUntil] = useState<number>();
@@ -47,7 +47,7 @@ export function useHold(
 
 // Starts a payment for the seats once the user is signed in, and shows Stripe's card form for it in box. amount is what
 // Stripe will charge, from the server. restart starts again after a failure.
-export function useCardForm(user: User | null | undefined, eventID: string, seats: Seat[]) {
+export function useCardForm(user: User | null | undefined, eventID: string, seats: ChosenSeat[]) {
   const box = useRef<HTMLDivElement>(null);
   const [card, setCard] = useState<{ stripe: Stripe; elements: StripeElements }>();
   const [amount, setAmount] = useState<number>();
@@ -58,9 +58,9 @@ export function useCardForm(user: User | null | undefined, eventID: string, seat
     if (!user) return;
     let gone = false;
     let element: StripePaymentElement | undefined;
-    const seatIDs = seats.map((s) => s.seatID);
+    const tickets = seats.map((s) => ({ seatID: s.seatID, ticketTypeID: s.ticket.ticketTypeID }));
     api
-      .post<Payment>(`/events/${eventID}/payment`, { seatIDs })
+      .post<Payment>(`/events/${eventID}/payment`, { tickets })
       .then(async (p) => {
         if (!gone) setAmount(p.amountCents);
         const stripe = await (stripeJS ??= loadStripe(p.publishableKey));

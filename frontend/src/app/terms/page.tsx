@@ -28,9 +28,9 @@ export default function Terms() {
 
       <h2>Prices</h2>
       <p>
-        Prices are in Australian dollars. They depend on the cinema, the format
-        and the seat, and can change until you pay. The total at checkout is
-        what we charge.
+        Prices are in Australian dollars. They depend on the cinema, the format,
+        the seat and who it's for, and can change until you pay. The total at
+        checkout is what we charge.
       </p>
 
       <h2>If you cancel</h2>
@@ -47,6 +47,10 @@ export default function Terms() {
       <h2>At the cinema</h2>
       <ul>
         <li>Show your booking reference at the door. Each booking is let in once.</li>
+        <li>
+          Bring proof if you booked a reduced-price ticket, such as a student or
+          concession card. Without it, you may need to pay the difference.
+        </li>
         <li>
           By law, anyone under 15 needs a parent or guardian with them for an MA
           15+ film, and nobody under 18 can see an R 18+ film. We may ask for ID.

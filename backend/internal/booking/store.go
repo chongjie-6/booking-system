@@ -94,29 +94,36 @@ func Holders(ctx context.Context, eventID string, seatIDs []string) []string {
 	return holders
 }
 
-// dbFreeSeats counts the seats in seatIDs that are in the showing's room and not booked yet, with the room and what the
-// seats cost together. Returns pgx.ErrNoRows if there's no showing with that ID still to start.
-func dbFreeSeats(ctx context.Context, q db.Querier, eventID string, seatIDs []string) (freeSeats, error) {
+// ticketPrice is what a seat sells for: its full price less its ticket type's discount, but never under Stripe's smallest
+// charge, 50 cents. The frontend's ticketCents matches it. A const, so what's charged and what's booked can't differ.
+const ticketPrice = `GREATEST(50, f.base_price_cents + sts.surcharge_cents + c.surcharge_cents - COALESCE(tt.discount_cents, 0))`
+
+// dbFreeSeats counts the seats in seatIDs that are in the showing's room and not booked yet, with the room and what they
+// cost together at the ticket types in typeIDs, which are in the same order (nil for full price). Returns pgx.ErrNoRows
+// if there's no showing with that ID still to start.
+func dbFreeSeats(ctx context.Context, q db.Querier, eventID string, seatIDs, typeIDs []string) (freeSeats, error) {
 	rows, _ := q.Query(ctx, `
-	SELECT e.room_id, COALESCE(sum(f.base_price_cents + sts.surcharge_cents + c.surcharge_cents), 0) AS total_cents,
-	count(s.seat_id) FILTER (WHERE bs.seat_id IS NULL) AS free
+	SELECT e.room_id, sum(`+ticketPrice+`) AS total_cents,
+	count(s.seat_id) FILTER (WHERE bs.seat_id IS NULL) AS free, count(tt.ticket_type_id) AS typed
 	FROM events e
 	JOIN event_formats f USING (format_id)
 	JOIN rooms r ON r.room_id = e.room_id
 	JOIN cinemas c ON c.cinema_id = r.cinema_id
-	LEFT JOIN seats s ON s.room_id = e.room_id AND s.seat_id = ANY(@seat_ids::uuid[])
+	CROSS JOIN unnest(@seat_ids::uuid[], @type_ids::uuid[]) AS t (seat_id, ticket_type_id)
+	LEFT JOIN seats s ON s.room_id = e.room_id AND s.seat_id = t.seat_id
 	LEFT JOIN seat_type_surcharges sts ON sts.seat_type = s.seat_type
+	LEFT JOIN ticket_types tt ON tt.ticket_type_id = t.ticket_type_id
 	LEFT JOIN booking_seats bs ON bs.event_id = e.event_id AND bs.seat_id = s.seat_id
 	WHERE e.event_id = @event_id AND e.starts_at > now()
 	GROUP BY e.room_id
-	`, pgx.NamedArgs{"event_id": eventID, "seat_ids": seatIDs})
+	`, pgx.NamedArgs{"event_id": eventID, "seat_ids": seatIDs, "type_ids": typeIDs})
 	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[freeSeats])
 }
 
-// dbCreateBooking inserts a booking and its seats, each at its price now. Takes the transaction, showing, its room, user,
-// seats and the Stripe payment ("" for none); returns the new booking ID, or the database error: a 23505 on booking_seats
-// if a seat was sold meanwhile, or on bookings_payment_intent_id_key if the payment is already booked.
-func dbCreateBooking(ctx context.Context, tx pgx.Tx, eventID, roomID, userID string, seatIDs []string, paymentIntentID string) (string, error) {
+// dbCreateBooking inserts a booking and its seats, each with its ticket type's name and its price now; typeIDs is in
+// seatIDs' order, and paymentIntentID is "" for none. Returns the booking's ID, or the database error: a 23505 on
+// booking_seats if a seat was sold meanwhile, or on bookings_payment_intent_id_key if the payment is already booked.
+func dbCreateBooking(ctx context.Context, tx pgx.Tx, eventID, roomID, userID string, seatIDs, typeIDs []string, paymentIntentID string) (string, error) {
 	var bookingID string
 	err := tx.QueryRow(ctx, `
 	INSERT INTO bookings (event_id, user_id, payment_intent_id) VALUES (@event_id, @user_id, NULLIF(@payment_intent_id, ''))
@@ -126,15 +133,19 @@ func dbCreateBooking(ctx context.Context, tx pgx.Tx, eventID, roomID, userID str
 		return "", err
 	}
 	_, err = tx.Exec(ctx, `
-	INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents)
-	SELECT @booking_id, @event_id, @room_id, s.seat_id, f.base_price_cents + sts.surcharge_cents + c.surcharge_cents
+	INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents)
+	SELECT @booking_id, @event_id, @room_id, s.seat_id, tt.name, `+ticketPrice+`
 	FROM events e
 	JOIN event_formats f USING (format_id)
 	JOIN rooms r ON r.room_id = e.room_id
-	JOIN cinemas c ON c.cinema_id = r.cinema_id,
-	seats s JOIN seat_type_surcharges sts USING (seat_type)
-	WHERE e.event_id = @event_id AND s.seat_id = ANY(@seat_ids::uuid[])
-	`, pgx.NamedArgs{"booking_id": bookingID, "event_id": eventID, "room_id": roomID, "seat_ids": seatIDs})
+	JOIN cinemas c ON c.cinema_id = r.cinema_id
+	CROSS JOIN unnest(@seat_ids::uuid[], @type_ids::uuid[]) AS t (seat_id, ticket_type_id)
+	JOIN seats s ON s.seat_id = t.seat_id
+	JOIN seat_type_surcharges sts USING (seat_type)
+	-- Outer, so a type deleted since it was checked breaks ticket_type's NOT NULL rather than dropping the seat.
+	LEFT JOIN ticket_types tt ON tt.ticket_type_id = t.ticket_type_id
+	WHERE e.event_id = @event_id
+	`, pgx.NamedArgs{"booking_id": bookingID, "event_id": eventID, "room_id": roomID, "seat_ids": seatIDs, "type_ids": typeIDs})
 	return bookingID, err
 }
 
@@ -175,7 +186,8 @@ func dbListUserBookings(ctx context.Context, q db.Querier, userID, ref string) (
 	SELECT b.booking_id, upper(right(b.booking_id::text, 8)) AS ref, e.event_id, m.title,
 	COALESCE(m.backdrop_path, '') AS backdrop_path, e.starts_at,
 	c.name AS cinema, c.time_zone, r.name AS room, sum(bs.price_cents) AS total_cents,
-	json_agg(json_build_object('row', s.row_label, 'number', s.seat_number) ORDER BY s.row_label, s.seat_number) AS seats
+	json_agg(json_build_object('row', s.row_label, 'number', s.seat_number) ORDER BY s.row_label, s.seat_number) AS seats,
+	booking_tickets(b.booking_id) AS tickets
 	FROM bookings b
 	JOIN events e ON e.event_id = b.event_id
 	JOIN movies m ON m.movie_id = e.movie_id

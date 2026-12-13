@@ -73,6 +73,29 @@ func DeleteFormat(w http.ResponseWriter, r *http.Request) {
 	response.Ok(w, nil, nil)
 }
 
+// CreateTicketType adds a ticket type. Takes a ticketTypeRequest body; responds 201 with its ID, or 400, 409 name taken, 500.
+func CreateTicketType(w http.ResponseWriter, r *http.Request) {
+	saveTicketType(w, r, "")
+}
+
+// UpdateTicketType renames or reprices a ticket type; bookings keep the name and price they were sold at. Takes its ID in
+// the path and a ticketTypeRequest body; responds 200, or 400, 404, 409 name taken, 500.
+func UpdateTicketType(w http.ResponseWriter, r *http.Request) {
+	saveTicketType(w, r, r.PathValue("id"))
+}
+
+// DeleteTicketType stops selling a ticket type; bookings keep its name. Takes its ID in the path; responds 200, or 404,
+// 409 it's the only one left, 500.
+func DeleteTicketType(w http.ResponseWriter, r *http.Request) {
+	deleted, err := dbDeleteTicketType(r.Context(), db.Pool, r.PathValue("id"))
+	if errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02" {
+		err = errNoTicketType
+	} else if err == nil && !deleted {
+		err = errLastTicket
+	}
+	done(w, err)
+}
+
 // ListSurcharges returns what each seat type adds to a seat's price. Takes the request; responds 200 with []Surcharge, or 500.
 func ListSurcharges(w http.ResponseWriter, r *http.Request) {
 	surcharges, err := dbListSurcharges(r.Context(), db.Pool)
@@ -241,6 +264,23 @@ func saveFormat(w http.ResponseWriter, r *http.Request, formatID string) {
 		err = errNoFormat
 	}
 	respond(w, formatID, id, err)
+}
+
+// saveTicketType inserts (typeID "") or replaces a ticket type from the request body and responds as CreateTicketType or
+// UpdateTicketType.
+func saveTicketType(w http.ResponseWriter, r *http.Request, typeID string) {
+	var req ticketTypeRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	id, err := dbSaveTicketType(r.Context(), db.Pool, typeID, req)
+	if code(err) == "23505" { // ticket_types_name_key
+		err = errTicketName
+	} else if errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02" {
+		err = errNoTicketType
+	}
+	respond(w, typeID, id, err)
 }
 
 // saveEvent inserts (eventID "") or replaces a showing from the request body and responds as CreateEvent or UpdateEvent.

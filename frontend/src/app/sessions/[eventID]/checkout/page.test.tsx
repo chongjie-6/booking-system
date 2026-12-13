@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Seat, Showtime } from "@/lib/data";
+import type { ChosenSeat, Showtime } from "@/lib/data";
 import Checkout from "./page";
 
 const confirmPayment = vi.hoisted(() => vi.fn());
@@ -19,7 +19,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const seats: Seat[] = [{ seatID: "s", row: "F", number: 6, type: "standard", priceCents: 1650, taken: false }];
+const child = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500 };
+const seats: ChosenSeat[] = [{ seatID: "s", row: "F", number: 6, type: "standard", priceCents: 2150, taken: false, ticket: child }];
 const showtime: Showtime = {
   id: "e",
   movie: {
@@ -84,6 +85,20 @@ it("drops the hold timer once the seats are gone", async () => {
   await pay();
   expect(await screen.findByRole("button", { name: "Choose other seats" })).toBeTruthy();
   expect(screen.queryByText(/Seats held for/)).toBeNull();
+});
+
+it("pays for each seat's ticket type, and shows it", async () => {
+  open(() => Response.json({}, { status: 500 }));
+  await screen.findByRole("button", { name: "Pay $16.50" });
+  expect(screen.getByText("1 Child")).toBeTruthy();
+  await vi.waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/events/e/payment",
+      expect.objectContaining({ body: JSON.stringify({ tickets: [{ seatID: "s", ticketTypeID: "c" }] }) }),
+    ),
+  );
+  // $21.50 less the $5 discount is what Stripe charges, so no price has changed.
+  expect(screen.queryByText(/Prices changed/)).toBeNull();
 });
 
 it("links to the terms before paying, in a new tab so the seats stay held", async () => {

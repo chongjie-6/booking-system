@@ -168,8 +168,8 @@ WITH u AS (
     WHERE u.n <= 7
     RETURNING booking_id, event_id, user_id
 )
-INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents)
-SELECT b.booking_id, b.event_id, e.room_id, s.seat_id, f.base_price_cents + sts.surcharge_cents + c.surcharge_cents
+INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents)
+SELECT b.booking_id, b.event_id, e.room_id, s.seat_id, 'Adult', f.base_price_cents + sts.surcharge_cents + c.surcharge_cents
 FROM b
 JOIN u USING (user_id)
 JOIN events e USING (event_id)
@@ -2271,8 +2271,8 @@ WITH pair AS MATERIALIZED (
     SELECT booking_id, event_id, user_id, least(now(), starts_at) - make_interval(mins => floor(random() * 20160)::int)
     FROM pair
 )
-INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents)
-SELECT pair.booking_id, pair.event_id, pair.room_id, s.seat_id, f.base_price_cents + sts.surcharge_cents + c.surcharge_cents
+INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents)
+SELECT pair.booking_id, pair.event_id, pair.room_id, s.seat_id, 'Adult', f.base_price_cents + sts.surcharge_cents + c.surcharge_cents
 FROM pair
 JOIN events e USING (event_id)
 JOIN event_formats f USING (format_id)

@@ -8,11 +8,13 @@ import (
 	"time"
 )
 
-// venue is two users and a three-seat screen to book: seats A1 to A3 at $15 each, at showings made by event.
+// venue is two users and a three-seat screen to book: seats A1 to A3 at $15 each, at showings made by event. full and
+// child are ticket types, "Full test" at that price and "Child test" at $5 off.
 type venue struct {
-	alice, bob string
-	seats      []string
-	event      func(startsIn time.Duration) string
+	alice, bob  string
+	full, child string
+	seats       []string
+	event       func(startsIn time.Duration) string
 }
 
 // newVenue commits a venue, since the code under test opens its own transactions, and deletes it after the test. Skips
@@ -40,7 +42,10 @@ func newVenue(t *testing.T) venue {
 		VALUES ('Pay test', '1 Test St', 'Melbourne', 'VIC', 'AU', '3000', -37.81, 144.96, 'Australia/Melbourne') RETURNING cinema_id)
 		INSERT INTO rooms (cinema_id, name, capacity) SELECT cinema_id, 'Pay test screen', 3 FROM c RETURNING room_id`)
 	format := one(`INSERT INTO event_formats (name, base_price_cents) VALUES ('Pay test', 1500) RETURNING format_id`)
+	full := one(`INSERT INTO ticket_types (name, note, discount_cents) VALUES ('Full test', '', 0) RETURNING ticket_type_id`)
+	child := one(`INSERT INTO ticket_types (name, note, discount_cents) VALUES ('Child test', 'Under 15', 500) RETURNING ticket_type_id`)
 	t.Cleanup(func() {
+		db.Pool.Exec(ctx, `DELETE FROM ticket_types WHERE ticket_type_id = ANY($1::uuid[])`, []string{full, child})
 		db.Pool.Exec(ctx, `DELETE FROM outbox WHERE key = ANY($1::text[])`, []string{alice, bob})
 		db.Pool.Exec(ctx, `DELETE FROM users WHERE user_id = ANY($1::uuid[])`, []string{alice, bob}) // and their bookings
 		db.Pool.Exec(ctx, `DELETE FROM events WHERE room_id = $1`, room)
@@ -53,7 +58,7 @@ func newVenue(t *testing.T) venue {
 	for _, n := range []int{1, 2, 3} {
 		seats = append(seats, one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', $2) RETURNING seat_id`, room, n))
 	}
-	return venue{alice, bob, seats, func(startsIn time.Duration) string {
+	return venue{alice, bob, full, child, seats, func(startsIn time.Duration) string {
 		return one(`INSERT INTO events (starts_at, room_id, movie_id, format_id) VALUES ($1, $2, $3, $4) RETURNING event_id`,
 			time.Now().Add(startsIn), room, movie, format)
 	}}

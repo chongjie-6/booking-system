@@ -27,12 +27,19 @@ type formatRequest struct {
 	BasePriceCents int    `json:"basePriceCents" validate:"min=50,max=100000"`
 }
 
+// ticketTypeRequest is a ticket type to add or replace. Note says who can have one, e.g. "under 15".
+type ticketTypeRequest struct {
+	Name          string `json:"name" validate:"required,max=50"`
+	Note          string `json:"note" validate:"max=100"`
+	DiscountCents int    `json:"discountCents" validate:"min=0,max=100000"`
+}
+
 // surchargeRequest is what a seat type adds to the format's price.
 type surchargeRequest struct {
 	SurchargeCents int `json:"surchargeCents" validate:"min=0,max=100000"`
 }
 
-// created is the ID of a new film, showing or format.
+// created is the ID of a new film, showing, format or ticket type.
 type created struct {
 	ID string `json:"id"`
 }
@@ -71,8 +78,9 @@ type DoorBooking struct {
 	Title       string     `db:"title" json:"title"`
 	StartsAt    time.Time  `db:"starts_at" json:"startsAt"`
 	TimeZone    string     `db:"time_zone" json:"timeZone"`
-	Room        string     `db:"room" json:"room"`   // with its cinema, e.g. "Mildura · Screen 4"
-	Seats       []string   `db:"seats" json:"seats"` // e.g. "C4"
+	Room        string     `db:"room" json:"room"`       // with its cinema, e.g. "Mildura · Screen 4"
+	Seats       []string   `db:"seats" json:"seats"`     // e.g. "C4"
+	Tickets     string     `db:"tickets" json:"tickets"` // by type, e.g. "2 Adult, 1 Child"
 	CheckedInAt *time.Time `db:"checked_in_at" json:"checkedInAt"`
 }
 

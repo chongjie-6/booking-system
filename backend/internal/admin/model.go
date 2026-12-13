@@ -23,6 +23,9 @@ var (
 	errNoFormat      = response.NewError(http.StatusNotFound, "That format doesn't exist.")
 	errFormatInUse   = response.NewError(http.StatusConflict, "Showings use this format, so it can't be deleted.")
 	errFormatName    = response.NewError(http.StatusConflict, "Another format already has that name.")
+	errNoTicketType  = response.NewError(http.StatusNotFound, "That ticket type doesn't exist.")
+	errTicketName    = response.NewError(http.StatusConflict, "Another ticket type already has that name.")
+	errLastTicket    = response.NewError(http.StatusConflict, "This is the only ticket type left, and every seat is sold as one. Add another first.")
 	errNoSeatType    = response.NewError(http.StatusNotFound, "That seat type doesn't exist.")
 
 	errNoCinema    = response.NewError(http.StatusNotFound, "That cinema doesn't exist.")

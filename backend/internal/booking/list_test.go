@@ -54,13 +54,14 @@ func TestListUserBookings(t *testing.T) {
 		return one(`INSERT INTO events (starts_at, room_id, movie_id, format_id) VALUES ($1, $2, $3, $4) RETURNING event_id`,
 			starts, room, movie, format)
 	}
+	adult := one(`INSERT INTO ticket_types (name, note, discount_cents) VALUES ('List test', '', 0) RETURNING ticket_type_id`)
 	soon, later := event(time.Now().Add(time.Hour), 1500), event(time.Now().Add(48*time.Hour), 2000)
 	book := func(eventID, userID string, seatLabels ...string) {
-		ids := make([]string, len(seatLabels))
+		ids, types := make([]string, len(seatLabels)), make([]string, len(seatLabels))
 		for i, l := range seatLabels {
-			ids[i] = seats[l]
+			ids[i], types[i] = seats[l], adult
 		}
-		if _, err := dbCreateBooking(ctx, tx, eventID, room, userID, ids, ""); err != nil {
+		if _, err := dbCreateBooking(ctx, tx, eventID, room, userID, ids, types, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,6 +91,9 @@ func TestListUserBookings(t *testing.T) {
 	if b.Title != "Film" || b.BackdropPath != "/b.jpg" || b.Cinema != "List test" || b.TimeZone != "Australia/Perth" || b.Room != "List test screen" ||
 		b.TotalCents != 1500+1500+500+2*200 { // A3 is premium; the cinema adds 200 a seat
 		t.Errorf("booking = %+v", b)
+	}
+	if b.Tickets != "2 List test" {
+		t.Errorf("tickets = %q, want 2 List test", b.Tickets)
 	}
 	if len(b.Seats) != 2 || b.Seats[0] != (bookedSeat{"A", 1}) || b.Seats[1] != (bookedSeat{"A", 3}) {
 		t.Errorf("seats = %v, want A1 then A3", b.Seats)

@@ -175,6 +175,33 @@
   }
 }
 
+.tickets {
+  margin: 32px 0;
+
+  h2 {
+    margin: 0 0 16px;
+    font-size: 1.5rem;
+  }
+}
+
+.ticket-types {
+  gap: 10px;
+  max-width: 520px;
+
+  label {
+    display: grid;
+    grid-template-columns: 3ch minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    font-weight: 600;
+  }
+
+  /* Clears the sticky tray when the tray's button jumps here. */
+  select {
+    scroll-margin-bottom: 220px;
+  }
+}
+
 .tray {
   position: sticky;
   bottom: 0;

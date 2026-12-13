@@ -142,8 +142,8 @@ func TestShowings(t *testing.T) {
 
 	seat := one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', 1) RETURNING seat_id`, room)
 	booking := one(`INSERT INTO bookings (event_id, user_id) VALUES ($1, $2) RETURNING booking_id`, first, user)
-	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents)
-		VALUES ($1, $2, $3, $4, 1500)`, booking, first, room, seat); err != nil {
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents)
+		VALUES ($1, $2, $3, $4, 'Child', 1500)`, booking, first, room, seat); err != nil {
 		t.Fatal(err)
 	}
 	if status, _ := call(UpdateEvent, http.MethodPut, first, showing(at.Add(-3*time.Hour))); status != http.StatusConflict {
@@ -177,7 +177,7 @@ func TestShowings(t *testing.T) {
 	ref := strings.ToLower(booking[len(booking)-8:])
 	found, err := dbFindBookings(ctx, db.Pool, strings.ToUpper(ref))
 	if err != nil || len(found) != 1 || found[0].BookingID != booking || found[0].Name != "A A" ||
-		found[0].Seats[0] != "A1" || found[0].CheckedInAt != nil {
+		found[0].Seats[0] != "A1" || found[0].Tickets != "1 Child" || found[0].CheckedInAt != nil {
 		t.Fatalf("find by ref = %+v, %v; want the booking, not checked in", found, err)
 	}
 	if status, _ := call(CheckIn, http.MethodPost, booking, nil); status != http.StatusOK {
@@ -284,6 +284,75 @@ func TestFormatsAndSurcharges(t *testing.T) {
 	}
 	if status, _ := call(UpdateSurcharge, http.MethodPut, "type", "companion", surchargeRequest{SurchargeCents: -1}); status != http.StatusBadRequest {
 		t.Fatalf("negative surcharge = %d, want 400", status)
+	}
+}
+
+// TestTicketTypes checks staff can add, change and delete ticket types, that names are unique and discounts aren't
+// negative, and that the last one can't be deleted, since every ticket needs one. Needs DATABASE_URL.
+func TestTicketTypes(t *testing.T) {
+	if os.Getenv("DATABASE_URL") == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	db.Connect(ctx)
+	db.Migrate()
+	call := func(h http.HandlerFunc, method, id string, body any) (int, string) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, "/", strings.NewReader(string(b)))
+		r.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		h(w, r)
+		var res struct{ Data created }
+		json.Unmarshal(w.Body.Bytes(), &res)
+		return w.Code, res.Data.ID
+	}
+	want := func(what string, got, want int) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s = %d, want %d", what, got, want)
+		}
+	}
+	child := ticketTypeRequest{Name: "Admin test child", Note: "under 15", DiscountCents: 500}
+
+	status, id := call(CreateTicketType, http.MethodPost, "", child)
+	want("create", status, http.StatusCreated)
+	t.Cleanup(func() { db.Pool.Exec(ctx, `DELETE FROM ticket_types WHERE name LIKE 'Admin test %'`) })
+	status, _ = call(CreateTicketType, http.MethodPost, "", child)
+	want("duplicate name", status, http.StatusConflict)
+	status, _ = call(CreateTicketType, http.MethodPost, "", ticketTypeRequest{Name: "Admin test dearer", DiscountCents: -1})
+	want("negative discount", status, http.StatusBadRequest)
+	child.DiscountCents = 600
+	status, _ = call(UpdateTicketType, http.MethodPut, id, child)
+	want("update", status, http.StatusOK)
+	status, _ = call(UpdateTicketType, http.MethodPut, "not-a-uuid", child)
+	want("update an unknown type", status, http.StatusNotFound)
+
+	var name, note string
+	var discount int
+	db.Pool.QueryRow(ctx, `SELECT name, note, discount_cents FROM ticket_types WHERE ticket_type_id = $1`, id).Scan(&name, &note, &discount)
+	if got := (ticketTypeRequest{name, note, discount}); got != child {
+		t.Fatalf("after updating = %+v, want %+v", got, child)
+	}
+
+	status, _ = call(DeleteTicketType, http.MethodDelete, id, nil)
+	want("delete", status, http.StatusOK)
+	status, _ = call(DeleteTicketType, http.MethodDelete, id, nil)
+	want("delete it again", status, http.StatusNotFound)
+
+	// In a transaction that's rolled back, since other tests and the app need the rest.
+	tx, err := db.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var last string
+	if err := tx.QueryRow(ctx, `WITH gone AS (DELETE FROM ticket_types WHERE name <> 'Adult')
+		SELECT ticket_type_id FROM ticket_types WHERE name = 'Adult'`).Scan(&last); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := dbDeleteTicketType(ctx, tx, last); err != nil || deleted {
+		t.Fatalf("delete the last type = %t, %v; want it kept", deleted, err)
 	}
 }
 
@@ -419,7 +488,7 @@ func TestVenues(t *testing.T) {
 	format := one(`INSERT INTO event_formats (name, base_price_cents) VALUES ('Venues test', 1500) RETURNING format_id`)
 	event := one(`INSERT INTO events (starts_at, room_id, movie_id, format_id) VALUES (now() + interval '1 day', $1, $2, $3) RETURNING event_id`, room, movie, format)
 	booking := one(`INSERT INTO bookings (event_id, user_id) VALUES ($1, $2) RETURNING booking_id`, event, other)
-	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, price_cents) VALUES ($1, $2, $3, $4, 1500)`,
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents) VALUES ($1, $2, $3, $4, 'Adult', 1500)`,
 		booking, event, room, seat); err != nil {
 		t.Fatal(err)
 	}

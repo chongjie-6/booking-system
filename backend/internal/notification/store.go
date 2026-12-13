@@ -34,11 +34,12 @@ type ticket struct {
 	Where      string // e.g. "Melbourne Central · Screen 3"
 	Format     string // e.g. "IMAX"
 	Seats      string // e.g. "C4, C5"
+	Tickets    string // by type, e.g. "1 Adult, 1 Child"
 	TotalCents int
 }
 
-// dbGetTicket fetches a booking's film, time, cinema and screen, format, seats and total. Takes a context, querier and
-// booking ID; returns the ticket or the database error.
+// dbGetTicket fetches a booking's film, time, cinema and screen, format, seats, tickets and total. Takes a context,
+// querier and booking ID; returns the ticket or the database error.
 func dbGetTicket(ctx context.Context, q db.Querier, bookingID string) (ticket, error) {
 	rows, _ := q.Query(ctx, `
 	SELECT m.title,
@@ -46,6 +47,7 @@ func dbGetTicket(ctx context.Context, q db.Querier, bookingID string) (ticket, e
 	c.name || ' · ' || r.name,
 	f.name,
 	string_agg(s.row_label || s.seat_number, ', ' ORDER BY s.row_label, s.seat_number),
+	booking_tickets(b.booking_id),
 	sum(bs.price_cents)
 	FROM bookings b
 	JOIN events e ON e.event_id = b.event_id
@@ -56,7 +58,7 @@ func dbGetTicket(ctx context.Context, q db.Querier, bookingID string) (ticket, e
 	JOIN booking_seats bs ON bs.booking_id = b.booking_id
 	JOIN seats s ON s.seat_id = bs.seat_id
 	WHERE b.booking_id = @booking_id
-	GROUP BY m.title, e.starts_at, c.cinema_id, r.name, f.name
+	GROUP BY b.booking_id, m.title, e.starts_at, c.cinema_id, r.name, f.name
 	`, pgx.NamedArgs{"booking_id": bookingID})
 	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[ticket])
 }

@@ -18,8 +18,9 @@ export default function Privacy() {
           password in a scrambled form that nobody can read, including us.
         </li>
         <li>
-          <strong>Your bookings:</strong> the session, your seats, what you paid,
-          and when you were checked in at the door.
+          <strong>Your bookings:</strong> the session, your seats, the type of
+          each ticket (such as child or concession), what you paid, and when you
+          were checked in at the door.
         </li>
         <li>
           <strong>Your sign-ins:</strong> the IP address, the browser, and a code
@@ -50,8 +51,8 @@ export default function Privacy() {
       <ul>
         <li>
           <strong>Stripe</strong> takes payments and refunds. It gets your card
-          details, the amount, and codes for your account, session and seats. Its
-          code runs on our pages and looks for signs of fraud.
+          details, the amount, and codes for your account, session, seats and
+          ticket types. Its code runs on our pages and looks for signs of fraud.
         </li>
         <li>
           <strong>Resend</strong> delivers our emails, so it gets your name, email

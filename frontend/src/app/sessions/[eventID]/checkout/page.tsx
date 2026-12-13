@@ -5,7 +5,7 @@ import { Auth } from "@/components/auth/Auth";
 import { useBack } from "@/hooks/back";
 import { useCardForm, useHold, useSecondsLeft } from "@/hooks/checkout";
 import { useUser } from "@/hooks/user";
-import { money, totalCents, type Seat, type Showtime } from "@/lib/data";
+import { money, ticketSummary, totalCents, type ChosenSeat, type Showtime } from "@/lib/data";
 import { LegalLink } from "@/components/Legal";
 import { Still, TmdbCredit } from "@/components/Poster";
 import { Steps } from "@/components/Steps";
@@ -14,7 +14,7 @@ import { Ticket } from "@/components/Ticket";
 // The hold timer warns this long before the seats are released. WCAG 2.2.1 asks for at least 20 seconds.
 const HOLD_WARNING_SECONDS = 120;
 
-export default function Checkout({ showtime, seats }: { showtime: Showtime; seats: Seat[] }) {
+export default function Checkout({ showtime, seats }: { showtime: Showtime; seats: ChosenSeat[] }) {
   const { user, isSignedOut } = useUser();
   const navigate = useNavigate();
   const back = useBack();
@@ -43,7 +43,7 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
     }
     try {
       const { ref } = await api.post<{ ref: string }>(`/events/${showtime.id}/bookings`, { paymentIntentID: result.paymentIntent.id });
-      const booking = { ref, name: u.firstName, email: u.email, showtime, seats, totalCents: price };
+      const booking = { ref, name: u.firstName, email: u.email, showtime, seats, tickets: ticketSummary(seats), totalCents: price };
       navigate(`/bookings/${ref}`, { replace: true, state: { booking } });
     } catch (err) {
       // 409 and 404 mean the booking couldn't be made and the payment was refunded; anything else, it's still coming.
@@ -134,7 +134,7 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
         )}
         <div>
           <Still path={showtime.movie.backdropPath} />
-          <Ticket showtime={showtime} seats={seats} totalCents={price} />
+          <Ticket showtime={showtime} seats={seats} tickets={ticketSummary(seats)} totalCents={price} />
         </div>
       </div>
       {showtime.movie.backdropPath && <TmdbCredit />}

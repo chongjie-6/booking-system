@@ -112,7 +112,7 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - |
-        until psql -qc 'SELECT time_zone FROM cinemas LIMIT 0' >/dev/null 2>&1; do echo "waiting for migrations"; sleep 2; done
+        until psql -qc 'SELECT ticket_type FROM booking_seats LIMIT 0' >/dev/null 2>&1; do echo "waiting for migrations"; sleep 2; done
         psql -v ON_ERROR_STOP=1 -f /seed.sql
 
   frontend:

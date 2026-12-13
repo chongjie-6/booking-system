@@ -52,6 +52,7 @@ export default function Done() {
           <Ticket
             showtime={booking.showtime}
             seats={booking.seats}
+            tickets={booking.tickets}
             totalCents={booking.totalCents}
             bookingRef={booking.ref}
           />
@@ -60,7 +61,13 @@ export default function Done() {
         <>
           <p>Your tickets were emailed to you. Show reference {fetched.ref} at the door.</p>
           <Still path={fetched.backdropPath} />
-          <Ticket showtime={ticketShowtime(fetched)} seats={fetched.seats} totalCents={fetched.totalCents} bookingRef={fetched.ref} />
+          <Ticket
+            showtime={ticketShowtime(fetched)}
+            seats={fetched.seats}
+            tickets={fetched.tickets}
+            totalCents={fetched.totalCents}
+            bookingRef={fetched.ref}
+          />
         </>
       ) : error ? (
         <p>

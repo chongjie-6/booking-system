@@ -3,11 +3,13 @@ import { formatDay, formatTime, money, seatLabel, type SeatPlace, type TicketSho
 export function Ticket({
   showtime,
   seats,
+  tickets,
   totalCents,
   bookingRef,
 }: {
   showtime: TicketShowtime;
   seats: SeatPlace[];
+  tickets: string;
   totalCents: number;
   bookingRef?: string;
 }) {
@@ -27,6 +29,8 @@ export function Ticket({
           </dd>
           <dt>Seats</dt>
           <dd>{seats.map(seatLabel).join(", ")}</dd>
+          <dt>Tickets</dt>
+          <dd>{tickets}</dd>
           <dt>Total</dt>
           <dd>{money.format(totalCents / 100)}</dd>
         </dl>

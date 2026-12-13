@@ -56,9 +56,15 @@ export type Seat = {
   row: string
   number: number
   type: 'standard' | 'wheelchair' | 'companion' | 'premium'
-  priceCents: number // the showing's format price plus the seat type's surcharge
+  priceCents: number // the showing's format price plus the seat type's surcharge, before any ticket type's discount
   taken: boolean
 }
+
+// Shape returned by GET /ticket-types, smallest discount first. note says who can have one, e.g. 'under 15'.
+export type TicketType = { ticketTypeID: string; name: string; note: string; discountCents: number }
+
+// A seat being booked, with who it's for
+export type ChosenSeat = Seat & { ticket: TicketType }
 
 export type Showtime = {
   id: string
@@ -72,7 +78,15 @@ export type Showtime = {
 }
 
 // totalCents is what Stripe charged, which can differ from the seats' prices if a price changed during checkout.
-export type Booking = { ref: string; name: string; email: string; showtime: Showtime; seats: Seat[]; totalCents: number }
+export type Booking = {
+  ref: string
+  name: string
+  email: string
+  showtime: Showtime
+  seats: SeatPlace[]
+  tickets: string // by type, e.g. '2 Adult, 1 Child'
+  totalCents: number
+}
 
 // Shape returned by GET /bookings, latest showing first
 export type UserBooking = {
@@ -86,6 +100,7 @@ export type UserBooking = {
   timeZone: string
   room: string
   totalCents: number // what the seats sold for
+  tickets: string // by type, e.g. '2 Adult, 1 Child'
   seats: SeatPlace[]
 }
 
@@ -134,6 +149,7 @@ export type DoorBooking = {
   timeZone: string
   room: string
   seats: string[]
+  tickets: string // by type, e.g. '2 Adult, 1 Child'
   checkedInAt: string | null
 }
 export type Format = { formatID: string; name: string; basePriceCents: number }
@@ -250,8 +266,20 @@ export const ticketShowtime = (b: UserBooking): TicketShowtime => ({
 export const canCancel = (b: Pick<UserBooking, 'startsAt'>, now: number) => Date.parse(b.startsAt) - now > 60 * 60 * 1000
 
 export const seatLabel = (s: SeatPlace) => `${s.row}${s.number}`
-export const totalCents = (seats: Pick<Seat, 'priceCents'>[]) => seats.reduce((t, s) => t + s.priceCents, 0)
-export const total = (seats: Pick<Seat, 'priceCents'>[]) => money.format(totalCents(seats) / 100)
+
+// Matches the backend: a discount never takes a seat below the least Stripe charges.
+export const ticketCents = (seat: Pick<Seat, 'priceCents'>, t: TicketType) => Math.max(50, seat.priceCents - t.discountCents)
+type Priced = Pick<ChosenSeat, 'priceCents' | 'ticket'>
+export const totalCents = (seats: Priced[]) => seats.reduce((t, s) => t + ticketCents(s, s.ticket), 0)
+export const total = (seats: Priced[]) => money.format(totalCents(seats) / 100)
+
+// Seats' tickets by type, smallest discount first like the API's, e.g. '2 Adult, 1 Child'.
+export function ticketSummary(seats: Pick<ChosenSeat, 'ticket'>[]) {
+  const counts = new Map<string, number>()
+  for (const { ticket } of seats.toSorted((a, b) => a.ticket.discountCents - b.ticket.discountCents))
+    counts.set(ticket.name, (counts.get(ticket.name) ?? 0) + 1)
+  return [...counts].map(([name, n]) => `${n} ${name}`).join(', ')
+}
 
 export const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' })
 export const formatRuntime = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}m`

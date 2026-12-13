@@ -42,19 +42,20 @@ func TestCheckoutHolds(t *testing.T) {
 
 	mux := http.NewServeMux()
 	Routes(mux)
-	call := func(userID, method, path string, seatIDs ...string) int {
+	call := func(userID, method, path string, body any) int {
 		t.Helper()
 		token, err := auth.NewAccessToken(userID, "user")
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, _ := json.Marshal(seatsRequest{SeatIDs: seatIDs})
-		r := httptest.NewRequest(method, "/events/"+event+path, strings.NewReader(string(body)))
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, "/events/"+event+path, strings.NewReader(string(b)))
 		r.AddCookie(&http.Cookie{Name: "access_token", Value: token})
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
 		return w.Code
 	}
+	ids := func(seatIDs ...string) seatsRequest { return seatsRequest{SeatIDs: seatIDs} }
 	want := func(what string, got, want int) {
 		t.Helper()
 		if got != want {
@@ -62,21 +63,25 @@ func TestCheckoutHolds(t *testing.T) {
 		}
 	}
 
-	want("alice holds A1 and A2", call(v.alice, "PUT", "/hold", v.seats[0], v.seats[1]), http.StatusOK)
-	want("bob holds A2 and A3", call(v.bob, "PUT", "/hold", v.seats[1], v.seats[2]), http.StatusConflict)
-	want("bob pays for A2", call(v.bob, "POST", "/payment", v.seats[1]), http.StatusConflict)
+	want("alice holds A1 and A2", call(v.alice, "PUT", "/hold", ids(v.seats[0], v.seats[1])), http.StatusOK)
+	want("bob holds A2 and A3", call(v.bob, "PUT", "/hold", ids(v.seats[1], v.seats[2])), http.StatusConflict)
+	want("bob pays for A2", call(v.bob, "POST", "/payment", payRequest{[]ticketRequest{{v.seats[1], v.full}}}), http.StatusConflict)
 	if len(fake.intents) != 0 {
 		t.Fatalf("started payments %v for a seat someone else holds", fake.intents)
 	}
-	want("alice pays for A1 and A2", call(v.alice, "POST", "/payment", v.seats[0], v.seats[1]), http.StatusOK)
+	want("alice pays for A1 and A2", call(v.alice, "POST", "/payment", payRequest{[]ticketRequest{{v.seats[0], v.full}, {v.seats[1], v.child}}}), http.StatusOK)
 
-	want("bob releases alice's A2", call(v.bob, "DELETE", "/hold", v.seats[1]), http.StatusOK)
-	want("bob holds A2 after that", call(v.bob, "PUT", "/hold", v.seats[1]), http.StatusConflict)
-	want("alice releases A2", call(v.alice, "DELETE", "/hold", v.seats[1]), http.StatusOK)
-	want("bob holds A2 once it's free", call(v.bob, "PUT", "/hold", v.seats[1]), http.StatusOK)
+	if pi := fake.intents["pi_new_0"]; pi.Amount != 2500 { // $15 full and $10 child
+		t.Fatalf("payment = %+v, want 2500 cents", pi)
+	}
+
+	want("bob releases alice's A2", call(v.bob, "DELETE", "/hold", ids(v.seats[1])), http.StatusOK)
+	want("bob holds A2 after that", call(v.bob, "PUT", "/hold", ids(v.seats[1])), http.StatusConflict)
+	want("alice releases A2", call(v.alice, "DELETE", "/hold", ids(v.seats[1])), http.StatusOK)
+	want("bob holds A2 once it's free", call(v.bob, "PUT", "/hold", ids(v.seats[1])), http.StatusOK)
 
 	fake.intents["pi_hold"] = stripe.PaymentIntent{ID: "pi_hold", Amount: 1500, Status: "succeeded", Metadata: map[string]string{
-		"event_id": event, "user_id": v.bob, "seat_ids": v.seats[1],
+		"event_id": event, "user_id": v.bob, "seat_ids": v.seats[1], "ticket_type_ids": v.full,
 	}}
 	if _, err := confirm(ctx, "pi_hold", event, v.bob); err != nil {
 		t.Fatalf("bob books A2 = %v", err)
@@ -84,5 +89,5 @@ func TestCheckoutHolds(t *testing.T) {
 	if h := Holders(ctx, event, v.seats); !slices.Equal(h, []string{v.alice, "", ""}) {
 		t.Fatalf("Holders once bob has booked = %q, want alice's A1 only", h)
 	}
-	want("alice holds A2 once it's sold", call(v.alice, "PUT", "/hold", v.seats[1]), http.StatusConflict)
+	want("alice holds A2 once it's sold", call(v.alice, "PUT", "/hold", ids(v.seats[1])), http.StatusConflict)
 }

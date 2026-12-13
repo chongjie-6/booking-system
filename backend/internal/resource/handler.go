@@ -68,3 +68,14 @@ func ListSeats(w http.ResponseWriter, r *http.Request) {
 	}
 	response.Ok(w, seats, nil)
 }
+
+// ListTicketTypes returns what a seat can be sold as. Takes the request; responds 200 with []TicketType, smallest
+// discount first, or 500.
+func ListTicketTypes(w http.ResponseWriter, r *http.Request) {
+	types, err := dbListTicketTypes(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Ok(w, types, nil)
+}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api, releasing } from "@/lib/api";
@@ -13,9 +13,13 @@ import {
   formatTime,
   money,
   seatLabel,
+  ticketCents,
+  ticketSummary,
   total,
+  type ChosenSeat,
   type Seat,
   type Showtime,
+  type TicketType,
 } from "@/lib/data";
 
 export default function SeatPicker({ showtime }: { showtime: Showtime }) {
@@ -25,19 +29,34 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
   const onBack = () => back("/");
   // Fetched afresh on each visit, as other people are booking too. Leaving cancels it, so coming back never gets an
   // answer from while the user's own seats were held.
-  const { isPending, data: all, refetch } = useQuery({
+  const { isPending, data, refetch } = useQuery({
     queryKey: [`/events/${showtime.id}/seats`],
-    queryFn: ({ signal }) => releasing.then(() => api.get<Seat[]>(`/events/${showtime.id}/seats`, signal)),
+    queryFn: async ({ signal }) => {
+      await releasing;
+      const [all, ticketTypes] = await Promise.all([
+        api.get<Seat[]>(`/events/${showtime.id}/seats`, signal),
+        api.get<TicketType[]>("/ticket-types", signal),
+      ]);
+      return { all, ticketTypes };
+    },
     gcTime: 0,
     staleTime: Infinity,
   });
+  const { all, ticketTypes = [] } = data ?? {};
   const taken = new Set(all?.filter((s) => s.taken).map((s) => s.seatID));
   // The chosen seats live in this page's history entry, so refresh, and Back from checkout, return with them.
   const entry = location.state as Entry | null;
-  const seats = (entry?.seats ?? []).filter((s) => !taken.has(s.seatID));
+  // Each keeps its ticket type, at its price now, or gets the first if staff have deleted it since.
+  const seats = (entry?.seats ?? [])
+    .filter((s) => !taken.has(s.seatID))
+    .map((s) => ({
+      ...s,
+      ticket: ticketTypes.find((t) => t.ticketTypeID === s.ticket.ticketTypeID) ?? ticketTypes[0] ?? s.ticket,
+    }));
   // The seats the user arrived with, e.g. coming back from checkout, and which of those someone else has taken since.
   const [arrivedWith] = useState(entry?.seats ?? []);
   const lost = arrivedWith.filter((s) => taken.has(s.seatID));
+  const firstType = useRef<HTMLSelectElement>(null);
   const atMax = seats.length >= MAX_SEATS;
   const types = new Set(all?.map((s) => s.type));
   const priceOf = (type: Seat["type"]) =>
@@ -59,11 +78,21 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
     if (!selected && atMax) return;
     const next = selected
       ? seats.filter((s) => s.seatID !== seat.seatID)
-      : [...seats, seat].sort(
+      : [...seats, { ...seat, ticket: ticketTypes[0] }].sort(
           (a, b) => a.row.localeCompare(b.row) || a.number - b.number,
         );
-    navigate(location, { replace: true, state: { ...entry, seats: next } });
+    choose(next);
   }
+
+  const choose = (next: ChosenSeat[]) =>
+    navigate(location, { replace: true, state: { ...entry, seats: next } });
+
+  const setTicket = (seatID: string, ticketTypeID: string) =>
+    choose(
+      seats.map((s) =>
+        s.seatID === seatID ? { ...s, ticket: ticketTypes.find((t) => t.ticketTypeID === ticketTypeID)! } : s,
+      ),
+    );
 
   return (
     <>
@@ -187,6 +216,32 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
           </ul>
         )}
 
+        {data && seats.length > 0 && (
+          <section className="tickets">
+            <h2>Who's coming?</h2>
+            <div className="ticket-types fields">
+              {seats.map((s, i) => (
+                <label key={s.seatID}>
+                  <span>{seatLabel(s)}</span>
+                  <select
+                    ref={i ? undefined : firstType}
+                    value={s.ticket.ticketTypeID}
+                    onChange={(e) => setTicket(s.seatID, e.target.value)}
+                  >
+                    {ticketTypes.map((t) => (
+                      <option key={t.ticketTypeID} value={t.ticketTypeID}>
+                        {t.name}
+                        {t.note && `, ${t.note}`}: {money.format(ticketCents(s, t) / 100)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <p className="rule">Bring proof of age or concession. We check it at the door.</p>
+          </section>
+        )}
+
         <footer className="tray">
           <div aria-live="polite">
             <p>
@@ -194,6 +249,14 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
                 ? `${seats.length} ${seats.length === 1 ? "seat" : "seats"}: ${seats.map(seatLabel).join(", ")}`
                 : `Choose up to ${MAX_SEATS} seats.`}
             </p>
+            {data && seats.length > 0 && (
+              <p>
+                {ticketSummary(seats)}.{" "}
+                <button className="link" onClick={() => firstType.current?.focus()}>
+                  Change ticket types
+                </button>
+              </p>
+            )}
             {atMax && (
               <p className="hint">
                 That's the most seats one booking can hold.

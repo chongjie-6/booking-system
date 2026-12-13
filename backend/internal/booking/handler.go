@@ -33,7 +33,7 @@ func Hold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eventID, userID := r.PathValue("id"), middleware.User(r).UserID
-	if _, err := checkSeats(r.Context(), db.Pool, eventID, req.SeatIDs); err != nil {
+	if _, err := checkSeats(r.Context(), db.Pool, eventID, req.SeatIDs, nil); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -56,33 +56,38 @@ func Release(w http.ResponseWriter, r *http.Request) {
 	response.Ok(w, nil, nil)
 }
 
-// Pay refreshes the user's hold on the seats and starts a Stripe payment for them. The seats go in the payment's metadata,
-// so the booking made from it is for exactly what was paid for. Takes the request with the event ID in the path and a
-// seatsRequest body; responds 200 with a paymentResponse, or 400 bad body, 404 no upcoming showing,
-// 409 seat booked or held by someone else, 503 Stripe not set up or unreachable.
+// Pay refreshes the user's hold on the seats and starts a Stripe payment for their tickets, which go in its metadata, so
+// the booking is for exactly what was paid for. Takes the event ID in the path and a payRequest body; responds 200 with a
+// paymentResponse, or 400, 404 no upcoming showing, 409 seat taken or ticket type gone, 503 Stripe not set up or unreachable.
 func Pay(w http.ResponseWriter, r *http.Request) {
 	if !stripe.Enabled() {
 		response.Error(w, errNoPayments)
 		return
 	}
-	var req seatsRequest
+	var req payRequest
 	if err := response.Bind(r, &req); err != nil {
 		response.Error(w, err)
 		return
 	}
 	ctx, eventID, userID := r.Context(), r.PathValue("id"), middleware.User(r).UserID
-	if err := hold(ctx, eventID, userID, req.SeatIDs); err != nil {
+	seatIDs, typeIDs := make([]string, len(req.Tickets)), make([]string, len(req.Tickets))
+	for i, t := range req.Tickets {
+		seatIDs[i], typeIDs[i] = t.SeatID, t.TicketTypeID
+	}
+	if err := hold(ctx, eventID, userID, seatIDs); err != nil {
 		response.Error(w, err)
 		return
 	}
-	f, err := checkSeats(ctx, db.Pool, eventID, req.SeatIDs)
+	f, err := checkSeats(ctx, db.Pool, eventID, seatIDs, typeIDs)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
 	amount := f.TotalCents
 	pi, err := stripe.CreatePaymentIntent(ctx, amount, map[string]string{
-		"event_id": eventID, "user_id": userID, "seat_ids": strings.Join(req.SeatIDs, ","), // 10 UUIDs fit Stripe's 500 characters
+		"event_id": eventID, "user_id": userID,
+		// In the same order. Each is at most 10 UUIDs, which fit Stripe's 500 characters.
+		"seat_ids": strings.Join(seatIDs, ","), "ticket_type_ids": strings.Join(typeIDs, ","),
 	})
 	if err != nil {
 		log.Printf("create payment: %v", err)
@@ -218,7 +223,7 @@ func confirm(ctx context.Context, piID, eventID, userID string) (Booking, error)
 	}
 
 	seatIDs := strings.Split(m["seat_ids"], ",")
-	b, err := book(ctx, m["event_id"], m["user_id"], seatIDs, pi)
+	b, err := book(ctx, m["event_id"], m["user_id"], seatIDs, strings.Split(m["ticket_type_ids"], ","), pi)
 	if appErr, ok := errors.AsType[*response.AppError](err); ok {
 		if err := stripe.Refund(ctx, piID); err != nil {
 			return Booking{}, err
@@ -232,23 +237,23 @@ func confirm(ctx context.Context, piID, eventID, userID string) (Booking, error)
 }
 
 // book makes the booking for a payment and queues the confirmation email in the same transaction. Takes a context, the
-// showing, user, seats and payment; returns the Booking (the existing one if this payment was booked meanwhile),
-// errNoShowing, errSeatsTaken, errPriceChanged, or the database error.
+// showing, user, seats with their ticket types, and payment; returns the Booking (the existing one if this payment was
+// booked meanwhile), errNoShowing, errSeatsTaken, errNoTicketType, errPriceChanged, or the database error.
 //
 // The page and the webhook can book the same payment at once. Whichever is second sees its own seats taken, or hits
 // bookings_payment_intent_id_key, once the first commits, so any failure checks for that booking before it's taken as
 // a failure that confirm would refund.
-func book(ctx context.Context, eventID, userID string, seatIDs []string, pi stripe.PaymentIntent) (Booking, error) {
+func book(ctx context.Context, eventID, userID string, seatIDs, typeIDs []string, pi stripe.PaymentIntent) (Booking, error) {
 	var b Booking
 	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
-		f, err := checkSeats(ctx, tx, eventID, seatIDs)
+		f, err := checkSeats(ctx, tx, eventID, seatIDs, typeIDs)
 		if err != nil {
 			return err
 		}
 		if pi.Amount != f.TotalCents {
 			return errPriceChanged
 		}
-		if b.BookingID, err = dbCreateBooking(ctx, tx, eventID, f.RoomID, userID, seatIDs, pi.ID); err != nil {
+		if b.BookingID, err = dbCreateBooking(ctx, tx, eventID, f.RoomID, userID, seatIDs, typeIDs, pi.ID); err != nil {
 			return err
 		}
 		b.Ref = refOf(b.BookingID)
@@ -344,10 +349,11 @@ func refOf(bookingID string) string {
 	return strings.ToUpper(bookingID[len(bookingID)-8:])
 }
 
-// checkSeats makes sure the showing hasn't started and every seat is in its room and unbooked. Takes a context, querier,
-// event ID and seats; returns the showing's room and the seats' total, errNoShowing, errSeatsTaken, or the database error.
-func checkSeats(ctx context.Context, q db.Querier, eventID string, seatIDs []string) (freeSeats, error) {
-	f, err := dbFreeSeats(ctx, q, eventID, seatIDs)
+// checkSeats makes sure the showing hasn't started, every seat is in its room and unbooked, and every ticket type exists.
+// Takes a context, querier, event ID, seats, and each one's ticket type (nil to leave types out); returns the showing's room
+// and the tickets' total, errNoShowing, errSeatsTaken, errNoTicketType, or the database error.
+func checkSeats(ctx context.Context, q db.Querier, eventID string, seatIDs, typeIDs []string) (freeSeats, error) {
+	f, err := dbFreeSeats(ctx, q, eventID, seatIDs, typeIDs)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); errors.Is(err, pgx.ErrNoRows) || ok && pgErr.Code == "22P02" { // 22P02: not a UUID
 		return f, errNoShowing
 	}
@@ -356,6 +362,9 @@ func checkSeats(ctx context.Context, q db.Querier, eventID string, seatIDs []str
 	}
 	if f.Free < len(seatIDs) {
 		return f, errSeatsTaken
+	}
+	if typeIDs != nil && f.Typed < len(seatIDs) {
+		return f, errNoTicketType
 	}
 	return f, nil
 }

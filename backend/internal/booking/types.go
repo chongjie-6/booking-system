@@ -2,12 +2,22 @@ package booking
 
 import "time"
 
-// seatsRequest names the seats to hold, release or book for the showing in the path. 10 matches the frontend's MAX_SEATS.
+// seatsRequest names the seats to hold or release for the showing in the path. 10 matches the frontend's MAX_SEATS.
 type seatsRequest struct {
 	SeatIDs []string `json:"seatIDs" validate:"required,min=1,max=10,unique,dive,uuid"`
 }
 
-// bookRequest names the Stripe payment to book seats with; the seats come from the payment's metadata.
+// payRequest names the tickets to pay for at the showing in the path: each seat, and the ticket type it's sold as.
+type payRequest struct {
+	Tickets []ticketRequest `json:"tickets" validate:"required,min=1,max=10,unique=SeatID,dive"`
+}
+
+type ticketRequest struct {
+	SeatID       string `json:"seatID" validate:"required,uuid"`
+	TicketTypeID string `json:"ticketTypeID" validate:"required,uuid"`
+}
+
+// bookRequest names the Stripe payment to book seats with; the seats and ticket types come from the payment's metadata.
 type bookRequest struct {
 	PaymentIntentID string `json:"paymentIntentID" validate:"required,startswith=pi_,max=255"`
 }
@@ -30,12 +40,13 @@ type Booking struct {
 	Ref       string `json:"ref"`
 }
 
-// freeSeats is how many of the asked-for seats a showing can still sell, with the showing's room and what the seats
-// cost together (the format's price plus each seat type's surcharge).
+// freeSeats is how many of the asked-for seats a showing can still sell, with the showing's room, what the tickets cost
+// together (see ticketPrice), and how many were given a ticket type that exists.
 type freeSeats struct {
 	RoomID     string `db:"room_id"`
 	TotalCents int    `db:"total_cents"`
 	Free       int    `db:"free"`
+	Typed      int    `db:"typed"`
 }
 
 // lockedBooking is a booking being cancelled: its payment (nil if it was made before payments) and whether the
@@ -58,6 +69,7 @@ type UserBooking struct {
 	Room         string       `db:"room" json:"room"`
 	TotalCents   int          `db:"total_cents" json:"totalCents"` // what the seats sold for
 	Seats        []bookedSeat `db:"seats" json:"seats"`
+	Tickets      string       `db:"tickets" json:"tickets"` // by type, e.g. "2 Adult, 1 Child"
 }
 
 // bookedSeat is a seat on a UserBooking, e.g. row "C", number 4.

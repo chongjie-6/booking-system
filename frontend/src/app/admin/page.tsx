@@ -21,11 +21,12 @@ import {
   type Room,
   type StaffMember,
   type Surcharge,
+  type TicketType,
 } from "@/lib/data";
 import { useTitle } from "@/hooks/title";
 
-// Staff check bookings in at the door; manage films, showings, formats and seat surcharges; set up cinemas, their hours,
-// screens and seats; and choose who else is staff.
+// Staff check bookings in at the door; manage films, showings, formats, seat surcharges and ticket types; set up
+// cinemas, their hours, screens and seats; and choose who else is staff.
 export default function Admin() {
   const { user, isSignedOut, isLoading, isError, refetch } = useUser();
   useTitle("Admin");
@@ -68,13 +69,15 @@ function Manage() {
         api.get<Room[]>("/admin/rooms"),
         api.get<Format[]>("/admin/formats"),
         api.get<Surcharge[]>("/admin/surcharges"),
+        api.get<TicketType[]>("/ticket-types"),
         api.get<AdminCinema[]>("/admin/cinemas"),
         api.get<StaffMember[]>("/admin/staff"),
-      ]).then(([movies, rooms, formats, surcharges, cinemas, staff]) => ({
+      ]).then(([movies, rooms, formats, surcharges, ticketTypes, cinemas, staff]) => ({
         movies,
         rooms,
         formats,
         surcharges,
+        ticketTypes,
         cinemas,
         staff,
       })),
@@ -133,7 +136,7 @@ function Manage() {
         <h2>Formats and prices</h2>
         <p className="rule">
           A seat costs its showing's format price plus its seat type's
-          surcharge. Bookings keep what they paid.
+          surcharge, less its ticket type's discount. Bookings keep what they paid.
         </p>
         <ul className="showings">
           {data.formats.map((f) => (
@@ -146,6 +149,20 @@ function Manage() {
       <section>
         <h2>Seat surcharges</h2>
         <SurchargeForm surcharges={data.surcharges} onSaved={saved} />
+      </section>
+      <section>
+        <h2>Ticket types</h2>
+        <p className="rule">
+          Customers pick one for each seat. Seats start on the one with the
+          smallest discount.
+        </p>
+        <ul className="showings">
+          {data.ticketTypes.map((t) => (
+            <TicketTypeItem key={t.ticketTypeID} type={t} onSaved={saved} />
+          ))}
+        </ul>
+        <h3>Add a ticket type</h3>
+        <TicketTypeForm onSaved={saved} />
       </section>
       <section>
         <h2>Cinemas</h2>
@@ -577,6 +594,109 @@ function FormatForm({
   );
 }
 
+function TicketTypeItem({
+  type,
+  onSaved,
+}: {
+  type: TicketType;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const remove = useDelete(
+    `/admin/ticket-types/${type.ticketTypeID}`,
+    `Delete the ${type.name} ticket type?`,
+    onSaved,
+  );
+
+  return (
+    <li>
+      <p>
+        {type.name}
+        {type.note && ` (${type.note})`} ·{" "}
+        {type.discountCents ? `${money.format(type.discountCents / 100)} off` : "full price"}
+      </p>
+      <div className="row-actions">
+        <button
+          className="link"
+          onClick={() => setEditing(!editing)}
+          aria-expanded={editing}
+        >
+          {editing ? "Stop editing" : "Edit"}
+        </button>
+        <button className="link" onClick={remove.run} disabled={remove.busy}>
+          Delete
+        </button>
+        <Status error={remove.error} notice="" />
+      </div>
+      {editing && <TicketTypeForm type={type} onSaved={onSaved} />}
+    </li>
+  );
+}
+
+function TicketTypeForm({
+  type,
+  onSaved,
+}: {
+  type?: TicketType;
+  onSaved: () => void;
+}) {
+  const { busy, error, notice, run } = useForm({});
+
+  return (
+    <form
+      className="fields"
+      onSubmit={(e) => {
+        const form = e.currentTarget;
+        run(e, async (f) => {
+          const body = {
+            name: f.name.trim(),
+            note: f.note.trim(),
+            discountCents: Math.round(Number(f.discount) * 100),
+          };
+          if (type) await api.put(`/admin/ticket-types/${type.ticketTypeID}`, body);
+          else {
+            await api.post("/admin/ticket-types", body);
+            form.reset();
+          }
+          onSaved();
+          return type ? "Ticket type saved." : `${body.name} added.`;
+        });
+      }}
+    >
+      <div className="pair">
+        <Field
+          label="Name, e.g. Child"
+          name="name"
+          required
+          pattern=".*\S.*"
+          maxLength={50}
+          defaultValue={type?.name}
+        />
+        <Field
+          label="Dollars off"
+          name="discount"
+          type="number"
+          required
+          min={0}
+          max={1000}
+          step={0.01}
+          defaultValue={type && (type.discountCents / 100).toFixed(2)}
+        />
+      </div>
+      <Field
+        label="Who can have one, e.g. under 15"
+        name="note"
+        maxLength={100}
+        defaultValue={type?.note}
+      />
+      <Status error={error} notice={notice} />
+      <button className="primary" disabled={busy}>
+        {busy ? "Saving…" : type ? "Save ticket type" : "Add ticket type"}
+      </button>
+    </form>
+  );
+}
+
 // One form for every seat type's surcharge; saving sends each of them.
 function SurchargeForm({
   surcharges,
@@ -781,7 +901,7 @@ function CheckIn() {
                   <strong>{b.name}</strong> · {b.title} ·{" "}
                   {formatDay(start, b.timeZone)},{" "}
                   {formatTime(start, b.timeZone)} · {b.room} · Seats{" "}
-                  {b.seats.join(", ")}
+                  {b.seats.join(", ")} · {b.tickets}
                 </p>
                 {b.checkedInAt ? (
                   <p className="rule">

@@ -57,6 +57,30 @@ func dbSaveFormat(ctx context.Context, q db.Querier, formatID string, f formatRe
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
 }
 
+// dbSaveTicketType inserts a ticket type (typeID "") or replaces one. Takes a context, querier, its ID and request;
+// returns its ID, pgx.ErrNoRows if there's no such type, or the database error (23505 if the name is taken).
+func dbSaveTicketType(ctx context.Context, q db.Querier, typeID string, t ticketTypeRequest) (string, error) {
+	sql := `INSERT INTO ticket_types (name, note, discount_cents) VALUES (@name, @note, @discount) RETURNING ticket_type_id`
+	if typeID != "" {
+		sql = `UPDATE ticket_types SET name = @name, note = @note, discount_cents = @discount WHERE ticket_type_id = @id RETURNING ticket_type_id`
+	}
+	rows, _ := q.Query(ctx, sql, pgx.NamedArgs{"id": typeID, "name": t.Name, "note": t.Note, "discount": t.DiscountCents})
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+}
+
+// dbDeleteTicketType deletes a ticket type unless it's the only one. Takes a context, querier and its ID; returns
+// whether it was deleted, pgx.ErrNoRows if there's no such type, or the database error.
+func dbDeleteTicketType(ctx context.Context, q db.Querier, typeID string) (bool, error) {
+	rows, _ := q.Query(ctx, `
+	WITH gone AS (
+		DELETE FROM ticket_types WHERE ticket_type_id = @id AND EXISTS (SELECT 1 FROM ticket_types WHERE ticket_type_id <> @id)
+		RETURNING 1
+	)
+	SELECT EXISTS (SELECT 1 FROM gone) FROM ticket_types WHERE ticket_type_id = @id
+	`, pgx.NamedArgs{"id": typeID})
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
+}
+
 // dbExecOne runs a statement that changes or deletes one row. Takes a context, querier, the statement and its arguments;
 // returns whether it touched a row, or the database error (e.g. 23503 for a delete other rows still refer to).
 func dbExecOne(ctx context.Context, q db.Querier, sql string, args ...any) (bool, error) {
@@ -190,7 +214,8 @@ func dbFindBookings(ctx context.Context, q db.Querier, ref string) ([]DoorBookin
 	rows, _ := q.Query(ctx, `
 	SELECT b.booking_id, upper(right(b.booking_id::text, 8)) AS ref, u.first_name || ' ' || u.last_name AS name, m.title,
 	e.starts_at, c.time_zone, c.name || ' · ' || r.name AS room,
-	array_agg(s.row_label || s.seat_number ORDER BY s.row_label, s.seat_number) AS seats, b.checked_in_at
+	array_agg(s.row_label || s.seat_number ORDER BY s.row_label, s.seat_number) AS seats,
+	booking_tickets(b.booking_id) AS tickets, b.checked_in_at
 	FROM bookings b
 	JOIN users u ON u.user_id = b.user_id
 	JOIN events e ON e.event_id = b.event_id
