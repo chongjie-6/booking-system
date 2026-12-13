@@ -10,6 +10,7 @@ import {
   formatDay,
   type AdminCinema,
   type CinemaRoom,
+  type Format,
   type HoursException,
   type RoomSeat,
 } from "@/lib/data";
@@ -31,7 +32,7 @@ const ZONES = Intl.supportedValuesOf("timeZone");
 const REGIONS = [...new Set(ZONES.map((z) => z.split("/")[0]))];
 
 // A cinema's screens, each with its seats to edit, and a form to add another. The whole width, for the seat map.
-function Screens({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => void }) {
+function Screens({ cinema, formats, onSaved }: { cinema: AdminCinema; formats: Format[]; onSaved: () => void }) {
   const [adding, setAdding] = useState(false);
 
   return (
@@ -49,7 +50,7 @@ function Screens({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => void
       {cinema.rooms.length ? (
         <ul className="showings">
           {cinema.rooms.map((r) => (
-            <RoomItem key={r.roomID} room={r} onSaved={onSaved} />
+            <RoomItem key={r.roomID} room={r} formats={formats} onSaved={onSaved} />
           ))}
         </ul>
       ) : (
@@ -59,8 +60,8 @@ function Screens({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => void
   );
 }
 
-// Staff set up a cinema here: where it is, its clock and surcharge, its hours, and its screens and their seats.
-export function CinemaSetup({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => void }) {
+// Staff set up a cinema here: where it is, its clock, its hours, and its screens and their seats.
+export function CinemaSetup({ cinema, formats, onSaved }: { cinema: AdminCinema; formats: Format[]; onSaved: () => void }) {
   const remove = useDelete(`/admin/cinemas/${cinema.cinemaID}`, `Delete ${cinema.name}?`, onSaved);
 
   return (
@@ -92,7 +93,7 @@ export function CinemaSetup({ cinema, onSaved }: { cinema: AdminCinema; onSaved:
           <Status error={remove.error} notice="" />
         </div>
       </section>
-      <Screens cinema={cinema} onSaved={onSaved} />
+      <Screens cinema={cinema} formats={formats} onSaved={onSaved} />
     </div>
   );
 }
@@ -117,7 +118,6 @@ export function CinemaForm({ cinema, onSaved }: { cinema?: AdminCinema; onSaved:
             lat: Number(f.lat),
             lng: Number(f.lng),
             timeZone: f.timeZone,
-            surchargeCents: Math.round(Number(f.surcharge) * 100),
           };
           if (cinema) await api.put(`/admin/cinemas/${cinema.cinemaID}`, body);
           else {
@@ -156,16 +156,6 @@ export function CinemaForm({ cinema, onSaved }: { cinema?: AdminCinema; onSaved:
       <div className="pair">
         <Field label="Latitude" name="lat" type="number" required min={-90} max={90} step="any" defaultValue={cinema?.lat} />
         <Field label="Longitude" name="lng" type="number" required min={-180} max={180} step="any" defaultValue={cinema?.lng} />
-        <Field
-          label="Surcharge per seat ($)"
-          name="surcharge"
-          type="number"
-          required
-          min={0}
-          max={1000}
-          step={0.01}
-          defaultValue={((cinema?.surchargeCents ?? 0) / 100).toFixed(2)}
-        />
       </div>
       <p className="rule">
         Customers see cinemas sorted by distance from the latitude and longitude. Changing the time zone keeps showings
@@ -306,19 +296,21 @@ function ExceptionForm({ cinemaID, onSaved }: { cinemaID: string; onSaved: () =>
   );
 }
 
-function RoomItem({ room, onSaved }: { room: CinemaRoom; onSaved: () => void }) {
+function RoomItem({ room, formats, onSaved }: { room: CinemaRoom; formats: Format[]; onSaved: () => void }) {
   // The seat editor loads its seats only once it's opened.
   const [open, setOpen] = useState(false);
   const remove = useDelete(`/admin/rooms/${room.roomID}`, `Delete ${room.name} and its seats?`, onSaved);
+  const shows = formats.filter((f) => room.formatIDs.includes(f.formatID)).map((f) => f.name);
 
   return (
     <li>
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
-          <strong>{room.name}</strong> · {room.capacity} seats
+          <strong>{room.name}</strong> · {room.capacity} seats · {shows.join(", ") || "no formats yet"}
         </summary>
         {open && (
           <div className="admin-film-body">
+            <RoomFormats room={room} formats={formats} onSaved={onSaved} />
             <SeatEditor room={room} onSaved={onSaved} />
             <div className="row-actions">
               <button className="secondary danger" onClick={remove.run} disabled={remove.busy}>
@@ -330,6 +322,38 @@ function RoomItem({ room, onSaved }: { room: CinemaRoom; onSaved: () => void }) 
         )}
       </details>
     </li>
+  );
+}
+
+// The formats a screen can show, e.g. a 3D screen shows 3D and Standard. One its upcoming showings use can't be taken off.
+function RoomFormats({ room, formats, onSaved }: { room: CinemaRoom; formats: Format[]; onSaved: () => void }) {
+  const { busy, error, notice, run } = useForm({});
+
+  return (
+    <form
+      className="fields"
+      onSubmit={(e) => {
+        const form = e.currentTarget;
+        run(e, async () => {
+          await api.put(`/admin/rooms/${room.roomID}/formats`, { formatIDs: new FormData(form).getAll("formatIDs") });
+          onSaved();
+          return "Formats saved.";
+        });
+      }}
+    >
+      <div className="pair" role="group" aria-label="Formats this screen can show">
+        {formats.map((f) => (
+          <label className="check" key={f.formatID}>
+            <input type="checkbox" name="formatIDs" value={f.formatID} defaultChecked={room.formatIDs.includes(f.formatID)} />{" "}
+            {f.name}
+          </label>
+        ))}
+      </div>
+      <Status error={error} notice={notice} />
+      <button className="secondary" disabled={busy}>
+        {busy ? "Saving…" : "Save formats"}
+      </button>
+    </form>
   );
 }
 
@@ -346,7 +370,7 @@ function RoomForm({ cinemaID, onSaved }: { cinemaID: string; onSaved: () => void
           await api.post("/admin/rooms", { cinemaID, name, rows: Number(f.rows), seatsPerRow: Number(f.seatsPerRow) });
           form.reset();
           onSaved();
-          return `${name} added with standard seats. Open it to place wheelchair spaces, premium seats and aisles.`;
+          return `${name} added with standard seats. Open it to choose its formats and place wheelchair spaces, premium seats and aisles.`;
         });
       }}
     >

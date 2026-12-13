@@ -57,7 +57,7 @@ export type Seat = {
   number: number // numbered from the left of the row, not counting gaps
   col: number // where it's drawn: the column on the seat map, counting gaps such as aisles
   type: 'standard' | 'wheelchair' | 'companion' | 'premium'
-  priceCents: number // the showing's format price plus the seat type's surcharge, before any ticket type's discount
+  priceCents: number // the showing's format price at its cinema plus the seat type's surcharge, before any ticket type's discount
   taken: boolean
 }
 
@@ -136,14 +136,15 @@ export type AdminMovie = Pick<Movie, 'movieID' | 'title' | 'genre' | 'runtimeMin
 // Sunday; closes at or before opens means after midnight. An exception with no opens and closes is closed all day.
 export type DayHours = { weekday: number; opens: string; closes: string }
 export type HoursException = { day: string; opens: string | null; closes: string | null; note: string }
-export type CinemaRoom = { roomID: string; name: string; capacity: number }
+export type CinemaRoom = { roomID: string; name: string; capacity: number; formatIDs: string[] }
 export type AdminCinema = Omit<Cinema, 'opens' | 'closes' | 'note'> & {
   country: string
   postalCode: string
-  surchargeCents: number
   hours: DayHours[]
   exceptions: HoursException[]
   rooms: CinemaRoom[]
+  // What it charges for a format in place of the format's usual price
+  prices: { formatID: string; priceCents: number }[]
 }
 // GET /admin/rooms/{id}/seats. A sold seat can't be removed, only given another type.
 export type RoomSeat = { row: string; number: number; col: number; type: Seat['type']; sold: boolean }
@@ -163,7 +164,8 @@ export type DoorBooking = {
   tickets: string // by type, e.g. '2 Adult, 1 Child'
   checkedInAt: string | null
 }
-export type Format = { formatID: string; name: string; basePriceCents: number }
+// A builtIn format, e.g. IMAX, can be repriced but not renamed or deleted.
+export type Format = { formatID: string; name: string; basePriceCents: number; builtIn: boolean }
 export type Surcharge = { seatType: Seat['type']; surchargeCents: number }
 
 // What a ticket needs, so it can show a booking from the API as well as a showtime being booked

@@ -37,8 +37,8 @@ func TestListUserBookings(t *testing.T) {
 	alice := one(`INSERT INTO users (first_name, last_name, email) VALUES ('A', 'A', 'alice@list.test') RETURNING user_id`)
 	bob := one(`INSERT INTO users (first_name, last_name, email) VALUES ('B', 'B', 'bob@list.test') RETURNING user_id`)
 	movie := one(`INSERT INTO movies (title, genre, runtime_minutes, rating, backdrop_path) VALUES ('Film', 'Drama', 90, 'M', '/b.jpg') RETURNING movie_id`)
-	room := one(`WITH c AS (INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone)
-		VALUES ('List test', 200, '1 Test St', 'Perth', 'WA', 'AU', '6000', -31.95, 115.86, 'Australia/Perth') RETURNING cinema_id)
+	room := one(`WITH c AS (INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng, time_zone)
+		VALUES ('List test', '1 Test St', 'Perth', 'WA', 'AU', '6000', -31.95, 115.86, 'Australia/Perth') RETURNING cinema_id)
 		INSERT INTO rooms (cinema_id, name, capacity) SELECT cinema_id, 'List test screen', 3 FROM c RETURNING room_id`)
 	seats := map[string]string{}
 	for _, n := range []int{1, 2} {
@@ -56,6 +56,10 @@ func TestListUserBookings(t *testing.T) {
 	}
 	adult := one(`INSERT INTO ticket_types (name, note, discount_cents) VALUES ('List test', '', 0) RETURNING ticket_type_id`)
 	soon, later := event(time.Now().Add(time.Hour), 1500), event(time.Now().Add(48*time.Hour), 2000)
+	if _, err := tx.Exec(ctx, `INSERT INTO cinema_format_prices (cinema_id, format_id, price_cents)
+		SELECT r.cinema_id, e.format_id, 1700 FROM events e JOIN rooms r USING (room_id) WHERE e.event_id = $1`, soon); err != nil {
+		t.Fatal(err)
+	}
 	book := func(eventID, userID string, seatLabels ...string) {
 		ids, types := make([]string, len(seatLabels)), make([]string, len(seatLabels))
 		for i, l := range seatLabels {
@@ -70,7 +74,7 @@ func TestListUserBookings(t *testing.T) {
 	book(soon, bob, "A2")
 	// Bookings keep what they sold for.
 	if _, err := tx.Exec(ctx, `UPDATE event_formats SET base_price_cents = 9900; UPDATE seat_type_surcharges SET surcharge_cents = 0;
-		UPDATE cinemas SET surcharge_cents = 0`); err != nil {
+		UPDATE cinema_format_prices SET price_cents = 9900`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,7 +93,7 @@ func TestListUserBookings(t *testing.T) {
 		t.Errorf("ref = %q, want %q as Create makes it", b.Ref, want)
 	}
 	if b.Title != "Film" || b.BackdropPath != "/b.jpg" || b.Cinema != "List test" || b.TimeZone != "Australia/Perth" || b.Room != "List test screen" ||
-		b.TotalCents != 1500+1500+500+2*200 { // A3 is premium; the cinema adds 200 a seat
+		b.TotalCents != 1700+1700+500 { // the cinema charges 1700 for the format; A3 is premium
 		t.Errorf("booking = %+v", b)
 	}
 	if b.Tickets != "2 List test" {

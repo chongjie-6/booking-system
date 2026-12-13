@@ -86,15 +86,24 @@ const cinema = (cinemaID: string, name: string, roomID: string, room: string) =>
   timeZone: "Australia/Melbourne",
   hours: [],
   exceptions: [],
-  rooms: [{ roomID, name: room, capacity: 100 }],
+  rooms: [{ roomID, name: room, capacity: 100, formatIDs: ["f"] }],
+  prices: [{ formatID: "i", priceCents: 2500 }],
 });
 
-// Signed in as staff, with two cinemas, nothing on and two ticket types. Returns the fetch, to check what was sent.
+// Signed in as staff, with two cinemas (screens showing Standard only, IMAX at their own $25), two formats, nothing on
+// and two ticket types. Returns the fetch, to check what was sent.
 const asStaff = (found: unknown[] = [], movies: unknown[] = [], at?: string) => {
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === "/user") return Response.json({ data: { userID: "u", userRole: "admin", firstName: "Ada", lastName: "L", email: "ada@example.com" } });
     if (init?.method && init.method !== "GET") return Response.json({ data: null });
     if (path === "/admin/movies") return Response.json({ data: movies });
+    if (path === "/admin/formats")
+      return Response.json({
+        data: [
+          { formatID: "f", name: "Standard", basePriceCents: 1650, builtIn: true },
+          { formatID: "i", name: "IMAX", basePriceCents: 2250, builtIn: true },
+        ],
+      });
     if (path === "/admin/cinemas")
       return Response.json({ data: [cinema("k", "Mildura", "r1", "Screen 1"), cinema("b", "Bendigo", "r2", "Screen 2")] });
     if (path === "/ticket-types")
@@ -153,6 +162,10 @@ it("asks for a cinema first, then shows only its showings and screens", async ()
   expect(films.queryByText(/Screen 2/)).toBeNull();
   const screens = films.getByRole("combobox", { name: "Screen" });
   expect(within(screens).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a screen", "Screen 1 (100 seats)"]);
+  const formats = () => within(films.getByRole("combobox", { name: "Format" })).getAllByRole("option").map((o) => o.textContent);
+  expect(formats()).toEqual(["Choose a screen first"]);
+  fireEvent.change(screens, { target: { value: "r1" } });
+  expect(formats()).toEqual(["Choose a format", "Standard ($16.50 a seat)"]);
 
   fireEvent.click(screen.getByRole("link", { name: "All cinemas" }));
   expect(await screen.findByRole("heading", { name: "Choose a cinema" })).toBeTruthy();
@@ -226,6 +239,33 @@ it("pages through films 10 at a time", async () => {
   expect(section.queryByText("Film 1")).toBeNull();
   expect(section.getByText("Page 2 of 2")).toBeTruthy();
   expect(section.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled).toBe(true);
+});
+
+it("only reprices built-in formats", async () => {
+  asStaff([], [], "/admin/k/prices");
+  await screen.findByRole("heading", { name: "Formats" });
+  const standard = within(screen.getByText("Standard · $16.50 a seat here · the usual price").closest("li")!);
+  expect(standard.queryByRole("button", { name: "Delete" })).toBeNull();
+  fireEvent.click(standard.getByRole("button", { name: "Change usual price" }));
+  expect(standard.getByRole<HTMLInputElement>("textbox", { name: "Name, e.g. IMAX" }).readOnly).toBe(true);
+});
+
+it("prices a format for the cinema, or puts it back on the usual price", async () => {
+  const fetch = asStaff([], [], "/admin/k/prices");
+  await screen.findByRole("heading", { name: "Formats" });
+  const imax = within(screen.getByText("IMAX · $25.00 a seat here · usually $22.50").closest("li")!);
+  const standard = within(screen.getByText("Standard · $16.50 a seat here · the usual price").closest("li")!);
+  expect(standard.queryByRole("button", { name: "Use the usual price" })).toBeNull();
+
+  fireEvent.click(standard.getByRole("button", { name: "Price at Mildura" }));
+  fireEvent.change(standard.getByRole("spinbutton", { name: "Price per seat at Mildura ($)" }), { target: { value: "18" } });
+  fireEvent.click(standard.getByRole("button", { name: "Save price" }));
+  expect(await standard.findByText("Standard at Mildura saved.")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith("/admin/cinemas/k/prices/f", expect.objectContaining({ method: "PUT", body: JSON.stringify({ priceCents: 1800 }) }));
+
+  vi.stubGlobal("confirm", () => true);
+  fireEvent.click(imax.getByRole("button", { name: "Use the usual price" }));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/admin/cinemas/k/prices/i", expect.objectContaining({ method: "DELETE" })));
 });
 
 it("adds and edits ticket types", async () => {

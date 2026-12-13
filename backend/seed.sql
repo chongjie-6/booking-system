@@ -10,10 +10,11 @@ BEGIN;
 TRUNCATE movies, cinemas CASCADE; -- also empties rooms, events, seats, bookings and booking_seats
 DELETE FROM users WHERE email LIKE '%@seed.example'; -- last run's bulk users (see the end), and their tokens
 
--- A city site that charges more and a country one that doesn't. Screen names stay unique so showings below can find them.
-INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone) VALUES
-    ('Melbourne Central', 400, '211 La Trobe Street', 'Melbourne', 'VIC', 'AU', '3000', -37.8102, 144.9628, 'Australia/Melbourne'),
-    ('Mildura', 0, '18 Langtree Avenue', 'Mildura', 'VIC', 'AU', '3500', -34.1855, 142.1610, 'Australia/Melbourne');
+-- A city site that charges more (see its prices below) and a country one that doesn't. Screen names stay unique so
+-- showings below can find them.
+INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng, time_zone) VALUES
+    ('Melbourne Central', '211 La Trobe Street', 'Melbourne', 'VIC', 'AU', '3000', -37.8102, 144.9628, 'Australia/Melbourne'),
+    ('Mildura', '18 Langtree Avenue', 'Mildura', 'VIC', 'AU', '3500', -34.1855, 142.1610, 'Australia/Melbourne');
 INSERT INTO rooms (cinema_id, name, capacity)
 SELECT c.cinema_id, r.name, 112
 FROM (VALUES ('Melbourne Central', 'Screen 1'), ('Melbourne Central', 'Screen 2'), ('Melbourne Central', 'Screen 3'),
@@ -22,8 +23,8 @@ JOIN cinemas c ON c.name = r.cinema;
 
 -- Bulk sites for load: 25 more cinemas of 6 screens each. Their screens are named '<cinema> 1' to '<cinema> 6' so they
 -- never clash with the 'Screen n' names the hand-picked showings below look up.
-INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone)
-SELECT city, (abs(hashtext(city)) % 4) * 100, (10 + abs(hashtext(city)) % 300) || ' Main Street', city, state, 'AU', pc, lat, lng,
+INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng, time_zone)
+SELECT city, (10 + abs(hashtext(city)) % 300) || ' Main Street', city, state, 'AU', pc, lat, lng,
     CASE state WHEN 'NSW' THEN 'Australia/Sydney' WHEN 'ACT' THEN 'Australia/Sydney' WHEN 'VIC' THEN 'Australia/Melbourne'
         WHEN 'QLD' THEN 'Australia/Brisbane' WHEN 'SA' THEN 'Australia/Adelaide' WHEN 'WA' THEN 'Australia/Perth'
         WHEN 'TAS' THEN 'Australia/Hobart' WHEN 'NT' THEN 'Australia/Darwin' END
@@ -46,6 +47,17 @@ INSERT INTO rooms (cinema_id, name, capacity)
 SELECT cinema_id, name || ' ' || n, 112
 FROM cinemas, generate_series(1, 6) AS n
 WHERE name NOT IN ('Melbourne Central', 'Mildura');
+
+-- The city site charges $4 a seat over every format's usual price, and the bulk sites up to $3; Mildura charges the
+-- usual prices.
+INSERT INTO cinema_format_prices (cinema_id, format_id, price_cents)
+SELECT c.cinema_id, f.format_id, f.base_price_cents + x.cents
+FROM cinemas c
+CROSS JOIN LATERAL (
+    SELECT CASE c.name WHEN 'Melbourne Central' THEN 400 WHEN 'Mildura' THEN 0 ELSE (abs(hashtext(c.name)) % 4) * 100 END AS cents
+) x
+CROSS JOIN event_formats f
+WHERE x.cents > 0;
 
 -- Open every day, half an hour before the first showing; the city site runs past midnight, as do the bulk sites.
 INSERT INTO cinema_hours (cinema_id, weekday, opens, closes)
@@ -169,13 +181,13 @@ WITH u AS (
     RETURNING booking_id, event_id, user_id
 )
 INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents)
-SELECT b.booking_id, b.event_id, e.room_id, s.seat_id, 'Adult', f.base_price_cents + sts.surcharge_cents + c.surcharge_cents
+SELECT b.booking_id, b.event_id, e.room_id, s.seat_id, 'Adult', COALESCE(cfp.price_cents, f.base_price_cents) + sts.surcharge_cents
 FROM b
 JOIN u USING (user_id)
 JOIN events e USING (event_id)
 JOIN event_formats f USING (format_id)
 JOIN rooms r ON r.room_id = e.room_id
-JOIN cinemas c ON c.cinema_id = r.cinema_id
+LEFT JOIN cinema_format_prices cfp ON cfp.cinema_id = r.cinema_id AND cfp.format_id = f.format_id
 JOIN seats s ON s.room_id = e.room_id AND s.row_label = chr(65 + u.n::int) AND s.seat_number IN (7, 8)
 JOIN seat_type_surcharges sts USING (seat_type);
 
@@ -2247,6 +2259,12 @@ FROM (
 JOIN lineup l USING (cinema_id, w, i)
 JOIN event_formats f ON f.name = x.format;
 
+-- What each screen can show: Standard, and whatever its showings above are in.
+INSERT INTO room_formats (room_id, format_id)
+SELECT r.room_id, f.format_id FROM rooms r, event_formats f WHERE f.name = 'Standard'
+UNION
+SELECT DISTINCT room_id, format_id FROM events;
+
 -- Bookings of seat pairs (1-2, 3-4, ...) by random bulk users. Each showing gets its own fill rate, 0-40%, so some are
 -- nearly empty and some busy. booking_id is made up front so the seats can find their booking.
 WITH pair AS MATERIALIZED (
@@ -2272,12 +2290,12 @@ WITH pair AS MATERIALIZED (
     FROM pair
 )
 INSERT INTO booking_seats (booking_id, event_id, room_id, seat_id, ticket_type, price_cents)
-SELECT pair.booking_id, pair.event_id, pair.room_id, s.seat_id, 'Adult', f.base_price_cents + sts.surcharge_cents + c.surcharge_cents
+SELECT pair.booking_id, pair.event_id, pair.room_id, s.seat_id, 'Adult', COALESCE(cfp.price_cents, f.base_price_cents) + sts.surcharge_cents
 FROM pair
 JOIN events e USING (event_id)
 JOIN event_formats f USING (format_id)
 JOIN rooms r ON r.room_id = pair.room_id
-JOIN cinemas c ON c.cinema_id = r.cinema_id
+LEFT JOIN cinema_format_prices cfp ON cfp.cinema_id = r.cinema_id AND cfp.format_id = f.format_id
 JOIN seats s ON s.room_id = pair.room_id AND s.row_label = pair.row_label AND s.seat_number IN (pair.pair * 2 - 1, pair.pair * 2)
 JOIN seat_type_surcharges sts ON sts.seat_type = s.seat_type;
 

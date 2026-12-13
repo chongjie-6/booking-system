@@ -52,18 +52,23 @@ func CreateFormat(w http.ResponseWriter, r *http.Request) {
 	saveFormat(w, r, "")
 }
 
-// UpdateFormat renames or reprices a format. Its showings charge the new price from then on; bookings keep what they
-// paid. Takes the format ID in the path and a formatRequest body; responds 200, or 400, 404, 409 name taken, 500.
+// UpdateFormat renames or reprices a format; a built-in one can only be repriced. Its showings charge the new price from
+// then on; bookings keep what they paid. Takes the format ID in the path and a formatRequest body; responds 200, or 400,
+// 404, 409 name taken or a built-in one renamed, 500.
 func UpdateFormat(w http.ResponseWriter, r *http.Request) {
 	saveFormat(w, r, r.PathValue("id"))
 }
 
-// DeleteFormat deletes a format no showing uses. Takes the format ID in the path; responds 200, or 404, 409 in use, 500.
+// DeleteFormat deletes a format no showing uses, unless it's built in. Takes the format ID in the path; responds 200, or
+// 404, 409 in use or built in, 500.
 func DeleteFormat(w http.ResponseWriter, r *http.Request) {
 	found, err := dbExecOne(r.Context(), db.Pool, `DELETE FROM event_formats WHERE format_id = $1`, r.PathValue("id"))
-	if code(err) == "23503" { // events still reference it
+	switch {
+	case code(err) == "P0001": // the keep_built_in_format trigger
+		err = errBuiltInFormat
+	case code(err) == "23503": // events still reference it
 		err = errFormatInUse
-	} else if code(err) == "22P02" || err == nil && !found {
+	case code(err) == "22P02" || err == nil && !found:
 		err = errNoFormat
 	}
 	if err != nil {
@@ -152,13 +157,13 @@ func DeleteMovie(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateEvent adds a showing. Takes an eventRequest body; responds 201 with its ID, or 400 bad body, start in the past or
-// unknown film, screen or format, 409 the screen is busy or the cinema closed then, 500.
+// unknown film, screen or format, 409 the screen is busy or can't show that format, or the cinema closed then, 500.
 func CreateEvent(w http.ResponseWriter, r *http.Request) {
 	saveEvent(w, r, "")
 }
 
 // UpdateEvent replaces a showing that has no bookings. Takes the event ID in the path and an eventRequest body;
-// responds 200, or 400 as for CreateEvent, 404, 409 has bookings, the screen is busy or the cinema closed then, 500.
+// responds 200, or 400 as for CreateEvent, 404, 409 has bookings or as for CreateEvent, 500.
 func UpdateEvent(w http.ResponseWriter, r *http.Request) {
 	saveEvent(w, r, r.PathValue("id"))
 }
@@ -258,9 +263,12 @@ func saveFormat(w http.ResponseWriter, r *http.Request, formatID string) {
 		return
 	}
 	id, err := dbSaveFormat(r.Context(), db.Pool, formatID, req)
-	if code(err) == "23505" { // event_formats_name_key
+	switch {
+	case code(err) == "P0001": // the keep_built_in_format trigger
+		err = errBuiltInName
+	case code(err) == "23505": // event_formats_name_key
 		err = errFormatName
-	} else if errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02" {
+	case errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02":
 		err = errNoFormat
 	}
 	respond(w, formatID, id, err)
@@ -314,6 +322,13 @@ func saveEvent(w http.ResponseWriter, r *http.Request, eventID string) {
 			return err
 		}
 		// Checked on the saved row, so an unknown film or screen fails as such first.
+		ok, err := dbScreenShowsFormat(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errWrongFormat
+		}
 		return fitsSchedule(ctx, tx, []string{id})
 	})
 	if code(err) == "23503" { // no such film, room or format
@@ -528,6 +543,35 @@ func DeleteException(w http.ResponseWriter, r *http.Request) {
 	done(w, err)
 }
 
+// SetPrice sets what a cinema charges for a format in place of its usual price; bookings keep what they paid. Takes the
+// cinema and format IDs in the path and a priceRequest body; responds 200, or 400, 404, 500.
+func SetPrice(w http.ResponseWriter, r *http.Request) {
+	var req priceRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	_, err := db.Pool.Exec(r.Context(), `
+	INSERT INTO cinema_format_prices (cinema_id, format_id, price_cents) VALUES ($1, $2, $3)
+	ON CONFLICT (cinema_id, format_id) DO UPDATE SET price_cents = EXCLUDED.price_cents
+	`, r.PathValue("id"), r.PathValue("format"), req.PriceCents)
+	if code(err) == "23503" || code(err) == "22P02" {
+		err = errNoPriceFor
+	}
+	done(w, err)
+}
+
+// DeletePrice puts a cinema back on a format's usual price. Takes the cinema and format IDs in the path; responds 200,
+// or 404, 500.
+func DeletePrice(w http.ResponseWriter, r *http.Request) {
+	found, err := dbExecOne(r.Context(), db.Pool, `DELETE FROM cinema_format_prices WHERE cinema_id = $1 AND format_id = $2`,
+		r.PathValue("id"), r.PathValue("format"))
+	if code(err) == "22P02" || err == nil && !found {
+		err = errUsualPrice
+	}
+	done(w, err)
+}
+
 // CreateRoom adds a screen to a cinema as a grid of standard seats, rows A, B, ... of seats 1, 2, ...; SetSeats shapes
 // it. Takes a roomRequest body; responds 201 with its ID, or 400 bad body or unknown cinema, 409 name taken there, 500.
 func CreateRoom(w http.ResponseWriter, r *http.Request) {
@@ -617,6 +661,34 @@ func SetSeats(w http.ResponseWriter, r *http.Request) {
 		err = errNoRoom
 	} else if code(err) == "23503" { // booking_seats still references it
 		err = errSeatSold
+	}
+	done(w, err)
+}
+
+// SetRoomFormats sets every format a screen can show. Takes the room ID in the path and a roomFormatsRequest body;
+// responds 200, or 400 bad body or unknown format, 404, 409 an upcoming showing there is in a format left out, 500.
+func SetRoomFormats(w http.ResponseWriter, r *http.Request) {
+	var req roomFormatsRequest
+	if err := response.Bind(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	ctx, roomID := r.Context(), r.PathValue("id")
+	err := pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		if err := dbLockSchedule(ctx, tx); err != nil {
+			return err
+		}
+		needed, err := dbSetRoomFormats(ctx, tx, roomID, req.FormatIDs)
+		if err == nil && needed {
+			err = errFormatNeeded
+		}
+		return err
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows) || code(err) == "22P02":
+		err = errNoRoom
+	case code(err) == "23503":
+		err = errBadFormat
 	}
 	done(w, err)
 }

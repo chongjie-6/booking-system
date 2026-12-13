@@ -79,6 +79,14 @@ func TestTicketTypes(t *testing.T) {
 	}
 	rate("M")
 
+	// The cinema's own price for the format replaces its usual one.
+	exec(`INSERT INTO cinema_format_prices (cinema_id, format_id, price_cents)
+		SELECT r.cinema_id, e.format_id, 2000 FROM events e JOIN rooms r USING (room_id) WHERE e.event_id = $1`, event)
+	if f, err := checkSeats(ctx, db.Pool, event, v.seats[2:], []string{v.full}); err != nil || f.TotalCents != 2000 {
+		t.Fatalf("a full ticket at the cinema's own price = %+v, %v; want 2000", f, err)
+	}
+	exec(`DELETE FROM cinema_format_prices WHERE format_id = (SELECT format_id FROM events WHERE event_id = $1)`, event)
+
 	// Renaming, repricing or deleting a type leaves bookings as they were sold.
 	exec(`UPDATE ticket_types SET name = 'Renamed test', discount_cents = 900 WHERE ticket_type_id = $1`, v.child)
 	got, err := dbListUserBookings(ctx, db.Pool, v.alice, b.Ref)

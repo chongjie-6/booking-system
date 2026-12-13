@@ -85,6 +85,12 @@ func TestShowings(t *testing.T) {
 	showing := func(start time.Time) eventRequest {
 		return eventRequest{MovieID: movie, RoomID: room, StartsAt: start, FormatID: format}
 	}
+	if status, _ := call(CreateEvent, http.MethodPost, "", showing(at)); status != http.StatusConflict {
+		t.Fatalf("showing in a format the screen hasn't got = %d, want 409", status)
+	}
+	if status, _ := call(SetRoomFormats, http.MethodPut, room, roomFormatsRequest{[]string{format}}); status != http.StatusOK {
+		t.Fatalf("give the screen its format = %d, want 200", status)
+	}
 	status, first := call(CreateEvent, http.MethodPost, "", showing(at))
 	if status != http.StatusCreated {
 		t.Fatalf("create showing = %d", status)
@@ -202,9 +208,9 @@ func TestShowings(t *testing.T) {
 	}
 }
 
-// TestFormatsAndSurcharges checks formats can be added, renamed, repriced and deleted, that names are unique and prices
-// are at least Stripe's 50 cents, and that a seat type's surcharge can be set. Needs DATABASE_URL. Handlers commit, so
-// the format is deleted and the surcharge put back after.
+// TestFormatsAndSurcharges checks formats can be added, renamed, repriced and deleted (built-in ones only repriced), that
+// names are unique and prices at least Stripe's 50 cents, and that a seat type's surcharge can be set. Needs
+// DATABASE_URL. Handlers commit, so the formats are deleted and the surcharge put back after.
 func TestFormatsAndSurcharges(t *testing.T) {
 	if os.Getenv("DATABASE_URL") == "" {
 		t.Skip("DATABASE_URL not set")
@@ -248,7 +254,7 @@ func TestFormatsAndSurcharges(t *testing.T) {
 	}
 	found := false
 	for _, f := range formats {
-		found = found || f == Format{id, "Admin test format 2", 1800}
+		found = found || f == Format{id, "Admin test format 2", 1800, false}
 	}
 	if !found {
 		t.Fatalf("formats = %+v, want the updated one", formats)
@@ -258,6 +264,25 @@ func TestFormatsAndSurcharges(t *testing.T) {
 	}
 	if status, _ := call(DeleteFormat, http.MethodDelete, "id", id, nil); status != http.StatusNotFound {
 		t.Fatalf("delete it again = %d, want 404", status)
+	}
+
+	var builtIn string
+	if err := db.Pool.QueryRow(ctx, `INSERT INTO event_formats (name, base_price_cents, built_in) VALUES ('Admin test built-in', 1500, true)
+		RETURNING format_id`).Scan(&builtIn); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // the trigger only lets it go once it isn't built in
+		db.Pool.Exec(ctx, `UPDATE event_formats SET built_in = false WHERE format_id = $1`, builtIn)
+		db.Pool.Exec(ctx, `DELETE FROM event_formats WHERE format_id = $1`, builtIn)
+	})
+	if status, _ := call(UpdateFormat, http.MethodPut, "id", builtIn, formatRequest{Name: "Admin test built-in", BasePriceCents: 1900}); status != http.StatusOK {
+		t.Fatalf("reprice a built-in format = %d, want 200", status)
+	}
+	if status, _ := call(UpdateFormat, http.MethodPut, "id", builtIn, formatRequest{Name: "Renamed", BasePriceCents: 1900}); status != http.StatusConflict {
+		t.Fatalf("rename a built-in format = %d, want 409", status)
+	}
+	if status, _ := call(DeleteFormat, http.MethodDelete, "id", builtIn, nil); status != http.StatusConflict {
+		t.Fatalf("delete a built-in format = %d, want 409", status)
 	}
 
 	var was int
@@ -420,7 +445,7 @@ func TestVenues(t *testing.T) {
 	if status, _ := call(CreateCinema, http.MethodPost, site); status != http.StatusConflict {
 		t.Fatalf("cinema with a taken name = %d, want 409", status)
 	}
-	site.SurchargeCents = 150
+	site.City = "Fremantle"
 	if status, _ := call(UpdateCinema, http.MethodPut, site, "id", cinema); status != http.StatusOK {
 		t.Fatalf("update cinema = %d, want 200", status)
 	}
@@ -476,7 +501,7 @@ func TestVenues(t *testing.T) {
 			got = c
 		}
 	}
-	if got.SurchargeCents != 150 || len(got.Hours) != 2 || got.Hours[1] != (DayHours{5, "09:30", "01:00"}) ||
+	if got.City != "Fremantle" || len(got.Hours) != 2 || got.Hours[1] != (DayHours{5, "09:30", "01:00"}) ||
 		len(got.Exceptions) != 1 || got.Exceptions[0].Day != christmas || got.Exceptions[0].Opens != nil ||
 		len(got.Rooms) != 1 || got.Rooms[0].Capacity != 12 {
 		t.Fatalf("listed cinema = %+v", got)
@@ -492,6 +517,51 @@ func TestVenues(t *testing.T) {
 		booking, event, room, seat); err != nil {
 		t.Fatal(err)
 	}
+	// The showing's format isn't one of the new screen's yet, so it can't be left out of them.
+	if status, _ := call(SetRoomFormats, http.MethodPut, roomFormatsRequest{[]string{}}, "id", room); status != http.StatusConflict {
+		t.Fatalf("leave out an upcoming showing's format = %d, want 409", status)
+	}
+	if status, _ := call(SetRoomFormats, http.MethodPut, roomFormatsRequest{[]string{format, movie}}, "id", room); status != http.StatusBadRequest {
+		t.Fatalf("an unknown format = %d, want 400", status)
+	}
+	if status, _ := call(SetRoomFormats, http.MethodPut, roomFormatsRequest{[]string{format}}, "id", me); status != http.StatusNotFound {
+		t.Fatalf("formats for an unknown screen = %d, want 404", status)
+	}
+	if status, _ := call(SetRoomFormats, http.MethodPut, roomFormatsRequest{[]string{format}}, "id", room); status != http.StatusOK {
+		t.Fatalf("set formats = %d, want 200", status)
+	}
+	if cinemas, err = dbListCinemas(ctx, db.Pool); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(cinemas, func(c Cinema) bool { return c.CinemaID == cinema }); !slices.Equal(cinemas[i].Rooms[0].FormatIDs, []string{format}) {
+		t.Fatalf("listed screen formats = %v, want [%s]", cinemas[i].Rooms[0].FormatIDs, format)
+	}
+
+	// The cinema charges its own price for the format, then goes back to the usual one.
+	for _, cents := range []int{2000, 2100} {
+		if status, _ := call(SetPrice, http.MethodPut, priceRequest{cents}, "id", cinema, "format", format); status != http.StatusOK {
+			t.Fatalf("set the cinema's price to %d = %d, want 200", cents, status)
+		}
+	}
+	if status, _ := call(SetPrice, http.MethodPut, priceRequest{49}, "id", cinema, "format", format); status != http.StatusBadRequest {
+		t.Fatalf("a price under 50 cents = %d, want 400", status)
+	}
+	if status, _ := call(SetPrice, http.MethodPut, priceRequest{2000}, "id", cinema, "format", movie); status != http.StatusNotFound {
+		t.Fatalf("price an unknown format = %d, want 404", status)
+	}
+	if cinemas, err = dbListCinemas(ctx, db.Pool); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(cinemas, func(c Cinema) bool { return c.CinemaID == cinema }); !slices.Equal(cinemas[i].Prices, []Price{{format, 2100}}) {
+		t.Fatalf("listed prices = %+v, want %s at 2100", cinemas[i].Prices, format)
+	}
+	if status, _ := call(DeletePrice, http.MethodDelete, nil, "id", cinema, "format", format); status != http.StatusOK {
+		t.Fatalf("go back to the usual price = %d, want 200", status)
+	}
+	if status, _ := call(DeletePrice, http.MethodDelete, nil, "id", cinema, "format", format); status != http.StatusNotFound {
+		t.Fatalf("go back again = %d, want 404", status)
+	}
+
 	var layout []seatRequest
 	for _, row := range []string{"A", "B", "C"} {
 		for n := 1; n <= 4; n++ {

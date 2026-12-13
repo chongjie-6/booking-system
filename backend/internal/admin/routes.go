@@ -5,9 +5,9 @@ import (
 	"net/http"
 )
 
-// Routes mounts the staff endpoints for managing films, showings, formats, ticket types and seat surcharges; cinemas, their hours,
-// screens and seats; who is staff; and checking bookings in at the door. All need an admin's access token. Takes the
-// mux; returns nothing.
+// Routes mounts the staff endpoints for managing films, showings, formats, ticket types and seat surcharges; cinemas,
+// their hours, format prices, screens, and the screens' seats and formats; who is staff; and checking bookings in at
+// the door. All need an admin's access token. Takes the mux; returns nothing.
 func Routes(r *http.ServeMux) {
 	r.HandleFunc("GET /admin/movies", middleware.Admin(ListMovies))
 	r.HandleFunc("POST /admin/movies", middleware.Admin(CreateMovie))
@@ -33,11 +33,14 @@ func Routes(r *http.ServeMux) {
 	r.HandleFunc("PUT /admin/cinemas/{id}/hours", middleware.Admin(SetHours))
 	r.HandleFunc("PUT /admin/cinemas/{id}/exceptions/{day}", middleware.Admin(SetException))
 	r.HandleFunc("DELETE /admin/cinemas/{id}/exceptions/{day}", middleware.Admin(DeleteException))
+	r.HandleFunc("PUT /admin/cinemas/{id}/prices/{format}", middleware.Admin(SetPrice))
+	r.HandleFunc("DELETE /admin/cinemas/{id}/prices/{format}", middleware.Admin(DeletePrice))
 	r.HandleFunc("POST /admin/rooms", middleware.Admin(CreateRoom))
 	r.HandleFunc("PUT /admin/rooms/{id}", middleware.Admin(RenameRoom))
 	r.HandleFunc("DELETE /admin/rooms/{id}", middleware.Admin(DeleteRoom))
 	r.HandleFunc("GET /admin/rooms/{id}/seats", middleware.Admin(ListSeats))
 	r.HandleFunc("PUT /admin/rooms/{id}/seats", middleware.Admin(SetSeats))
+	r.HandleFunc("PUT /admin/rooms/{id}/formats", middleware.Admin(SetRoomFormats))
 	r.HandleFunc("GET /admin/staff", middleware.Admin(ListStaff))
 	r.HandleFunc("PUT /admin/staff", middleware.Admin(AddStaff))
 	r.HandleFunc("DELETE /admin/staff/{id}", middleware.Admin(RemoveStaff))

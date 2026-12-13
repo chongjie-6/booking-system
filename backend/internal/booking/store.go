@@ -94,9 +94,10 @@ func Holders(ctx context.Context, eventID string, seatIDs []string) []string {
 	return holders
 }
 
-// ticketPrice is what a seat sells for: its full price less its ticket type's discount, but never under Stripe's smallest
-// charge, 50 cents. The frontend's ticketCents matches it. A const, so what's charged and what's booked can't differ.
-const ticketPrice = `GREATEST(50, f.base_price_cents + sts.surcharge_cents + c.surcharge_cents - COALESCE(tt.discount_cents, 0))`
+// ticketPrice is what a seat sells for: its format's price at the cinema (its own, cfp, or else the usual one) plus its
+// seat type's surcharge, less its ticket type's discount, but never under Stripe's smallest charge, 50 cents. The
+// frontend's ticketCents matches it. A const, so what's charged and what's booked can't differ.
+const ticketPrice = `GREATEST(50, COALESCE(cfp.price_cents, f.base_price_cents) + sts.surcharge_cents - COALESCE(tt.discount_cents, 0))`
 
 // dbFreeSeats counts the seats in seatIDs that are in the showing's room and not booked yet, with the room and what they
 // cost together at the ticket types in typeIDs, which are in the same order (nil for full price). An 18+ rating is
@@ -112,6 +113,7 @@ func dbFreeSeats(ctx context.Context, q db.Querier, eventID string, seatIDs, typ
 	JOIN event_formats f USING (format_id)
 	JOIN rooms r ON r.room_id = e.room_id
 	JOIN cinemas c ON c.cinema_id = r.cinema_id
+	LEFT JOIN cinema_format_prices cfp ON cfp.cinema_id = c.cinema_id AND cfp.format_id = f.format_id
 	CROSS JOIN unnest(@seat_ids::uuid[], @type_ids::uuid[]) AS t (seat_id, ticket_type_id)
 	LEFT JOIN seats s ON s.room_id = e.room_id AND s.seat_id = t.seat_id
 	LEFT JOIN seat_type_surcharges sts ON sts.seat_type = s.seat_type
@@ -142,6 +144,7 @@ func dbCreateBooking(ctx context.Context, tx pgx.Tx, eventID, roomID, userID str
 	JOIN event_formats f USING (format_id)
 	JOIN rooms r ON r.room_id = e.room_id
 	JOIN cinemas c ON c.cinema_id = r.cinema_id
+	LEFT JOIN cinema_format_prices cfp ON cfp.cinema_id = c.cinema_id AND cfp.format_id = f.format_id
 	CROSS JOIN unnest(@seat_ids::uuid[], @type_ids::uuid[]) AS t (seat_id, ticket_type_id)
 	JOIN seats s ON s.seat_id = t.seat_id
 	JOIN seat_type_surcharges sts USING (seat_type)

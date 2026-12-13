@@ -45,12 +45,13 @@ func dbListRooms(ctx context.Context, q db.Querier) ([]Room, error) {
 // dbListFormats fetches every showing format, cheapest first. Takes a context and querier; returns the formats or the
 // database error.
 func dbListFormats(ctx context.Context, q db.Querier) ([]Format, error) {
-	rows, _ := q.Query(ctx, `SELECT format_id, name, base_price_cents FROM event_formats ORDER BY base_price_cents, name`)
+	rows, _ := q.Query(ctx, `SELECT format_id, name, base_price_cents, built_in FROM event_formats ORDER BY base_price_cents, name`)
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Format])
 }
 
 // dbSaveFormat inserts a format (formatID "") or replaces one. Takes a context, querier, format ID and request; returns
-// the format's ID, pgx.ErrNoRows if there's no such format, or the database error (23505 if the name is taken).
+// the format's ID, pgx.ErrNoRows if there's no such format, or the database error (23505 if the name is taken, P0001
+// for renaming a built-in one).
 func dbSaveFormat(ctx context.Context, q db.Querier, formatID string, f formatRequest) (string, error) {
 	sql := `INSERT INTO event_formats (name, base_price_cents) VALUES (@name, @price) RETURNING format_id`
 	if formatID != "" {
@@ -267,11 +268,20 @@ func dbSaveEvent(ctx context.Context, q db.Querier, eventID string, e eventReque
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
 }
 
-// dbListCinemas fetches every cinema, by name, with its weekly hours, its exceptions from today on (on its clock), and
-// its screens by name. Takes a context and querier; returns the cinemas or the database error.
+// dbScreenShowsFormat reports whether a saved showing's screen can show its format. Takes a context, querier and event
+// ID; returns whether it can, or the database error.
+func dbScreenShowsFormat(ctx context.Context, q db.Querier, eventID string) (bool, error) {
+	rows, _ := q.Query(ctx, `
+	SELECT EXISTS (SELECT 1 FROM events JOIN room_formats USING (room_id, format_id) WHERE event_id = $1)
+	`, eventID)
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
+}
+
+// dbListCinemas fetches every cinema, by name, with its weekly hours, its exceptions from today on (on its clock), its
+// screens by name, and its own format prices. Takes a context and querier; returns the cinemas or the database error.
 func dbListCinemas(ctx context.Context, q db.Querier) ([]Cinema, error) {
 	rows, _ := q.Query(ctx, `
-	SELECT c.cinema_id, c.name, c.surcharge_cents, c.address, c.city, c.state, c.country, c.postal_code, c.lat, c.lng,
+	SELECT c.cinema_id, c.name, c.address, c.city, c.state, c.country, c.postal_code, c.lat, c.lng,
 	c.time_zone,
 	COALESCE((
 		SELECT json_agg(json_build_object(
@@ -286,9 +296,15 @@ func dbListCinemas(ctx context.Context, q db.Querier) ([]Cinema, error) {
 		FROM cinema_hour_exceptions x WHERE x.cinema_id = c.cinema_id AND x.day >= (now() AT TIME ZONE c.time_zone)::date
 	), '[]') AS exceptions,
 	COALESCE((
-		SELECT json_agg(json_build_object('roomID', r.room_id, 'name', r.name, 'capacity', r.capacity) ORDER BY r.name)
+		SELECT json_agg(json_build_object('roomID', r.room_id, 'name', r.name, 'capacity', r.capacity,
+			'formatIDs', ARRAY(SELECT format_id FROM room_formats rf WHERE rf.room_id = r.room_id)
+		) ORDER BY r.name)
 		FROM rooms r WHERE r.cinema_id = c.cinema_id
-	), '[]') AS rooms
+	), '[]') AS rooms,
+	COALESCE((
+		SELECT json_agg(json_build_object('formatID', p.format_id, 'priceCents', p.price_cents))
+		FROM cinema_format_prices p WHERE p.cinema_id = c.cinema_id
+	), '[]') AS prices
 	FROM cinemas c
 	ORDER BY c.name
 	`)
@@ -300,18 +316,18 @@ func dbListCinemas(ctx context.Context, q db.Querier) ([]Cinema, error) {
 // an unknown time zone).
 func dbSaveCinema(ctx context.Context, q db.Querier, cinemaID string, c cinemaRequest) (string, error) {
 	sql := `
-	INSERT INTO cinemas (name, surcharge_cents, address, city, state, country, postal_code, lat, lng, time_zone)
-	VALUES (@name, @surcharge, @address, @city, @state, @country, @postal_code, @lat, @lng, @time_zone)
+	INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng, time_zone)
+	VALUES (@name, @address, @city, @state, @country, @postal_code, @lat, @lng, @time_zone)
 	RETURNING cinema_id`
 	if cinemaID != "" {
 		sql = `
-		UPDATE cinemas SET name = @name, surcharge_cents = @surcharge, address = @address, city = @city, state = @state,
+		UPDATE cinemas SET name = @name, address = @address, city = @city, state = @state,
 		country = @country, postal_code = @postal_code, lat = @lat, lng = @lng, time_zone = @time_zone
 		WHERE cinema_id = @cinema_id
 		RETURNING cinema_id`
 	}
 	rows, _ := q.Query(ctx, sql, pgx.NamedArgs{
-		"cinema_id": cinemaID, "name": c.Name, "surcharge": c.SurchargeCents, "address": c.Address, "city": c.City,
+		"cinema_id": cinemaID, "name": c.Name, "address": c.Address, "city": c.City,
 		"state": c.State, "country": c.Country, "postal_code": c.PostalCode, "lat": c.Lat, "lng": c.Lng, "time_zone": c.TimeZone,
 	})
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
@@ -406,6 +422,30 @@ func dbSetSeats(ctx context.Context, tx pgx.Tx, roomID string, seats []seatReque
 	}
 	_, err := tx.Exec(ctx, `UPDATE rooms SET capacity = (SELECT count(*) FROM seats WHERE room_id = @room_id) WHERE room_id = @room_id`, args)
 	return err
+}
+
+// dbSetRoomFormats makes a screen's formats exactly formatIDs (not nil), unless an upcoming showing there is in one left
+// out. Call it holding dbLockSchedule. Takes the transaction, room ID and format IDs; returns whether a showing stopped
+// it, pgx.ErrNoRows if there's no such screen, or the database error (23503 for an unknown format).
+func dbSetRoomFormats(ctx context.Context, tx pgx.Tx, roomID string, formatIDs []string) (bool, error) {
+	args := pgx.NamedArgs{"room_id": roomID, "format_ids": formatIDs}
+	var needed bool
+	err := tx.QueryRow(ctx, `
+	SELECT EXISTS (
+		SELECT 1 FROM events e WHERE e.room_id = r.room_id AND e.starts_at > now() AND e.format_id <> ALL(@format_ids::uuid[])
+	)
+	FROM rooms r WHERE r.room_id = @room_id
+	`, args).Scan(&needed)
+	if err != nil || needed {
+		return needed, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM room_formats WHERE room_id = @room_id AND format_id <> ALL(@format_ids::uuid[])`, args); err != nil {
+		return false, err
+	}
+	_, err = tx.Exec(ctx, `
+	INSERT INTO room_formats (room_id, format_id) SELECT @room_id, unnest(@format_ids::uuid[]) ON CONFLICT DO NOTHING
+	`, args)
+	return false, err
 }
 
 // dbListStaff fetches every account with the admin role, by name. Takes a context and querier; returns them or the

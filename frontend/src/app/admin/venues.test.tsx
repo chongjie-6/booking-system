@@ -30,7 +30,7 @@ async function edit() {
   const onSaved = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SeatEditor room={{ roomID: "r1", name: "Screen 1", capacity: 5 }} onSaved={onSaved} />
+      <SeatEditor room={{ roomID: "r1", name: "Screen 1", capacity: 5, formatIDs: [] }} onSaved={onSaved} />
     </QueryClientProvider>,
   );
   expect(await screen.findByRole("button", { name: "B, column 2: No seat (a gap or aisle)" })).toBeTruthy();
