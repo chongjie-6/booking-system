@@ -257,9 +257,9 @@
   }
 }
 
-/* Confirmation */
+/* Confirmation, and the crash screen, which is laid out the same */
 
-.done {
+:is(.done, .crash) {
   display: grid;
   justify-items: start;
   gap: 24px;
