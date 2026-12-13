@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { api, ApiError, type User } from "@/lib/api";
+import type { Entry } from "@/lib/routes";
 import { Auth } from "@/components/auth/Auth";
 import { useBack } from "@/hooks/back";
 import { useCardForm, useHold, useSecondsLeft } from "@/hooks/checkout";
@@ -19,6 +20,9 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
   const navigate = useNavigate();
   const back = useBack();
   const onBack = () => back(`/sessions/${showtime.id}`);
+  // Past the tickets page, back to the seat map, which drops the seats someone else took.
+  const pushed = (useLocation().state as Entry | null)?.pushed;
+  const toSeats = () => (pushed ? navigate(-2) : navigate(`/sessions/${showtime.id}`));
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const { heldUntil, holdAgain } = useHold(user, showtime.id, seats, setError);
@@ -62,9 +66,9 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
   return (
     <main>
       <button className="back" onClick={onBack} disabled={busy}>
-        Change seats
+        Change tickets
       </button>
-      <Steps at={1} />
+      <Steps at={2} disabled={busy} />
       <h1 tabIndex={-1}>Confirm your booking</h1>
       <div className="checkout">
         {user && paid ? (
@@ -108,7 +112,7 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
               </p>
             )}
             {status === 409 ? (
-              <button className="primary" onClick={onBack}>
+              <button className="primary" onClick={toSeats}>
                 Choose other seats
               </button>
             ) : status === 404 ? (

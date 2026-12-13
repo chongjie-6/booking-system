@@ -11,6 +11,7 @@ import ComingSoon from "@/app/movies/coming-soon/page";
 import Account from "@/app/account/page";
 import Admin from "@/app/admin/page";
 import SeatPicker from "@/app/sessions/[eventID]/page";
+import Tickets from "@/app/sessions/[eventID]/tickets/page";
 import Sessions from "@/app/sessions/page";
 import Privacy from "@/app/privacy/page";
 import Terms from "@/app/terms/page";
@@ -35,6 +36,18 @@ export default function App() {
               <Session title="Choose seats">
                 {(showtime) => <SeatPicker showtime={showtime} />}
               </Session>
+            }
+          />
+          <Route
+            path="/sessions/:eventID/tickets"
+            element={
+              chosen.length ? (
+                <Session title="Choose tickets">
+                  {(showtime) => <Tickets showtime={showtime} seats={chosen} />}
+                </Session>
+              ) : (
+                <Navigate to=".." relative="path" replace />
+              )
             }
           />
           <Route

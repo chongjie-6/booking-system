@@ -40,7 +40,7 @@ export default function Done() {
 
   return (
     <main className="done">
-      <Steps at={2} />
+      <Steps at={3} />
       <h1 tabIndex={-1}>Booking confirmed</h1>
       {booking ? (
         <>

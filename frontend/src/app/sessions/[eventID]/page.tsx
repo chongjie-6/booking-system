@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api, releasing } from "@/lib/api";
@@ -8,15 +8,14 @@ import { Poster, TmdbCredit } from "@/components/Poster";
 import { Steps } from "@/components/Steps";
 import {
   MAX_SEATS,
-  adultsOnly,
   formatDay,
   formatRuntime,
   formatTime,
   money,
+  retype,
   seatLabel,
-  ticketCents,
-  ticketSummary,
   total,
+  typesFor,
   type ChosenSeat,
   type Seat,
   type Showtime,
@@ -43,24 +42,15 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
     gcTime: 0,
     staleTime: Infinity,
   });
-  const { all, ticketTypes: allTypes = [] } = data ?? {};
-  // The server refuses tickets for under-18s to an 18+ film, so they aren't offered.
-  const forAdults = adultsOnly(showtime.movie.rating);
-  const ticketTypes = forAdults ? allTypes.filter((t) => !t.under18) : allTypes;
+  const { all } = data ?? {};
+  const ticketTypes = typesFor(showtime.movie.rating, data?.ticketTypes ?? []);
   const taken = new Set(all?.filter((s) => s.taken).map((s) => s.seatID));
   // The chosen seats live in this page's history entry, so refresh, and Back from checkout, return with them.
   const entry = location.state as Entry | null;
-  // Each keeps its ticket type, at its price now, or gets the first if it's gone or can't be sold for this film.
-  const seats = (entry?.seats ?? [])
-    .filter((s) => !taken.has(s.seatID))
-    .map((s) => ({
-      ...s,
-      ticket: ticketTypes.find((t) => t.ticketTypeID === s.ticket.ticketTypeID) ?? ticketTypes[0] ?? s.ticket,
-    }));
+  const seats = retype((entry?.seats ?? []).filter((s) => !taken.has(s.seatID)), ticketTypes);
   // The seats the user arrived with, e.g. coming back from checkout, and which of those someone else has taken since.
   const [arrivedWith] = useState(entry?.seats ?? []);
   const lost = arrivedWith.filter((s) => taken.has(s.seatID));
-  const firstType = useRef<HTMLSelectElement>(null);
   const atMax = seats.length >= MAX_SEATS;
   const types = new Set(all?.map((s) => s.type));
   const priceOf = (type: Seat["type"]) =>
@@ -90,13 +80,6 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
 
   const choose = (next: ChosenSeat[]) =>
     navigate(location, { replace: true, state: { ...entry, seats: next } });
-
-  const setTicket = (seatID: string, ticketTypeID: string) =>
-    choose(
-      seats.map((s) =>
-        s.seatID === seatID ? { ...s, ticket: ticketTypes.find((t) => t.ticketTypeID === ticketTypeID)! } : s,
-      ),
-    );
 
   return (
     <>
@@ -220,35 +203,6 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
           </ul>
         )}
 
-        {data && seats.length > 0 && (
-          <section className="tickets">
-            <h2>Who's coming?</h2>
-            <div className="ticket-types fields">
-              {seats.map((s, i) => (
-                <label key={s.seatID}>
-                  <span>{seatLabel(s)}</span>
-                  <select
-                    ref={i ? undefined : firstType}
-                    value={s.ticket.ticketTypeID}
-                    onChange={(e) => setTicket(s.seatID, e.target.value)}
-                  >
-                    {ticketTypes.map((t) => (
-                      <option key={t.ticketTypeID} value={t.ticketTypeID}>
-                        {t.name}
-                        {t.note && `, ${t.note}`}: {money.format(ticketCents(s, t) / 100)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-            {forAdults && allTypes.some((t) => t.under18) && (
-              <p className="rule">This film is {showtime.movie.rating}, so there are no tickets for under-18s.</p>
-            )}
-            <p className="rule">Bring proof of age or concession. We check it at the door.</p>
-          </section>
-        )}
-
         <footer className="tray">
           <div aria-live="polite">
             <p>
@@ -256,14 +210,6 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
                 ? `${seats.length} ${seats.length === 1 ? "seat" : "seats"}: ${seats.map(seatLabel).join(", ")}`
                 : `Choose up to ${MAX_SEATS} seats.`}
             </p>
-            {data && seats.length > 0 && (
-              <p>
-                {ticketSummary(seats)}.{" "}
-                <button className="link" onClick={() => firstType.current?.focus()}>
-                  Change ticket types
-                </button>
-              </p>
-            )}
             {atMax && (
               <p className="hint">
                 That's the most seats one booking can hold.
@@ -275,12 +221,12 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
             className="primary"
             disabled={!seats.length}
             onClick={() =>
-              navigate(`/sessions/${showtime.id}/checkout`, {
+              navigate(`/sessions/${showtime.id}/tickets`, {
                 state: { pushed: true, seats },
               })
             }
           >
-            Continue to checkout
+            Continue
           </button>
         </footer>
       </main>

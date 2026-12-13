@@ -70,6 +70,13 @@ export const adultsOnly = (rating: string) => /18\s*\+/.test(rating)
 // A seat being booked, with who it's for
 export type ChosenSeat = Seat & { ticket: TicketType }
 
+// The ticket types a film can be sold with: the server refuses tickets for under-18s to an 18+ film.
+export const typesFor = (rating: string, types: TicketType[]) => (adultsOnly(rating) ? types.filter((t) => !t.under18) : types)
+
+// Each seat keeps its ticket type, at its price now, or gets the first if it's gone or can't be sold for this film.
+export const retype = (seats: ChosenSeat[], types: TicketType[]) =>
+  seats.map((s) => ({ ...s, ticket: types.find((t) => t.ticketTypeID === s.ticket.ticketTypeID) ?? types[0] ?? s.ticket }))
+
 export type Showtime = {
   id: string
   movie: Movie
