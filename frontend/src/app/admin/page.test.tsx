@@ -244,28 +244,30 @@ it("pages through films 10 at a time", async () => {
 it("only reprices built-in formats", async () => {
   asStaff([], [], "/admin/k/prices");
   await screen.findByRole("heading", { name: "Formats" });
-  const standard = within(screen.getByText("Standard · $16.50 a seat here · the usual price").closest("li")!);
+  const standard = within(screen.getByText("Standard · usually $16.50 a seat").closest("li")!);
   expect(standard.queryByRole("button", { name: "Delete" })).toBeNull();
   fireEvent.click(standard.getByRole("button", { name: "Change usual price" }));
   expect(standard.getByRole<HTMLInputElement>("textbox", { name: "Name, e.g. IMAX" }).readOnly).toBe(true);
 });
 
-it("prices a format for the cinema, or puts it back on the usual price", async () => {
+it("prices each format at the cinema, sending only what changed", async () => {
   const fetch = asStaff([], [], "/admin/k/prices");
-  await screen.findByRole("heading", { name: "Formats" });
-  const imax = within(screen.getByText("IMAX · $25.00 a seat here · usually $22.50").closest("li")!);
-  const standard = within(screen.getByText("Standard · $16.50 a seat here · the usual price").closest("li")!);
-  expect(standard.queryByRole("button", { name: "Use the usual price" })).toBeNull();
+  const prices = within((await screen.findByRole("heading", { name: "Prices at Mildura" })).closest("section")!);
+  const field = (name: string) => prices.getByRole<HTMLInputElement>("spinbutton", { name });
+  expect(field("Standard (usual $16.50)").value).toBe("16.50");
+  expect(field("IMAX (usual $22.50)").value).toBe("25.00");
+  const sent = () => fetch.mock.calls.filter(([path]) => String(path).includes("/prices/"));
 
-  fireEvent.click(standard.getByRole("button", { name: "Price at Mildura" }));
-  fireEvent.change(standard.getByRole("spinbutton", { name: "Price per seat at Mildura ($)" }), { target: { value: "18" } });
-  fireEvent.click(standard.getByRole("button", { name: "Save price" }));
-  expect(await standard.findByText("Standard at Mildura saved.")).toBeTruthy();
+  fireEvent.click(prices.getByRole("button", { name: "Save prices" }));
+  expect(await prices.findByText("Prices saved.")).toBeTruthy();
+  expect(sent()).toHaveLength(0);
+
+  fireEvent.change(field("Standard (usual $16.50)"), { target: { value: "18" } });
+  fireEvent.change(field("IMAX (usual $22.50)"), { target: { value: "" } });
+  fireEvent.click(prices.getByRole("button", { name: "Save prices" }));
+  await vi.waitFor(() => expect(sent()).toHaveLength(2));
   expect(fetch).toHaveBeenCalledWith("/admin/cinemas/k/prices/f", expect.objectContaining({ method: "PUT", body: JSON.stringify({ priceCents: 1800 }) }));
-
-  vi.stubGlobal("confirm", () => true);
-  fireEvent.click(imax.getByRole("button", { name: "Use the usual price" }));
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/admin/cinemas/k/prices/i", expect.objectContaining({ method: "DELETE" })));
+  expect(fetch).toHaveBeenCalledWith("/admin/cinemas/k/prices/i", expect.objectContaining({ method: "DELETE" }));
 });
 
 it("adds and edits ticket types", async () => {

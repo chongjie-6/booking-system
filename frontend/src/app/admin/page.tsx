@@ -180,10 +180,14 @@ function Manage() {
           <div className="admin-grid">
             <div className="admin-stack">
               <section>
+                <h2>Prices at {cinema.name}</h2>
+                <CinemaPricesForm cinema={cinema} formats={data.formats} onSaved={saved} />
+              </section>
+              <section>
                 <h2>Formats</h2>
                 <ul className="showings">
                   {data.formats.map((f) => (
-                    <FormatItem key={f.formatID} format={f} cinema={cinema} onSaved={saved} />
+                    <FormatItem key={f.formatID} format={f} onSaved={saved} />
                   ))}
                 </ul>
                 <h3>Add a format</h3>
@@ -674,63 +678,39 @@ function ShowingForm({
 const priceAt = (cinema: AdminCinema, format: Format) =>
   cinema.prices.find((p) => p.formatID === format.formatID)?.priceCents ?? format.basePriceCents;
 
-// A format as a cinema charges it: its own price there, or else the usual price every cinema shares.
-function FormatItem({
-  format,
-  cinema,
-  onSaved,
-}: {
-  format: Format;
-  cinema: AdminCinema;
-  onSaved: () => void;
-}) {
-  const [editing, setEditing] = useState<"" | "here" | "usual">("");
-  const own = cinema.prices.some((p) => p.formatID === format.formatID);
-  const usual = money.format(format.basePriceCents / 100);
+// A format every cinema shares: its name and usual price.
+function FormatItem({ format, onSaved }: { format: Format; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
   const remove = useDelete(
     `/admin/formats/${format.formatID}`,
     `Delete the ${format.name} format?`,
     onSaved,
   );
-  const reset = useDelete(
-    `/admin/cinemas/${cinema.cinemaID}/prices/${format.formatID}`,
-    `Charge the usual ${usual} for ${format.name} at ${cinema.name}?`,
-    onSaved,
-  );
-  const toggle = (which: typeof editing) => setEditing(editing === which ? "" : which);
 
   return (
     <li>
       <p>
-        {format.name} · {money.format(priceAt(cinema, format) / 100)} a seat here ·{" "}
-        {own ? `usually ${usual}` : "the usual price"}
+        {format.name} · usually {money.format(format.basePriceCents / 100)} a seat
       </p>
       <div className="row-actions">
-        <button className="link" onClick={() => toggle("here")} aria-expanded={editing === "here"}>
-          {editing === "here" ? "Stop editing" : `Price at ${cinema.name}`}
-        </button>
-        {own && (
-          <button className="link" onClick={reset.run} disabled={reset.busy}>
-            Use the usual price
-          </button>
-        )}
-        <button className="link" onClick={() => toggle("usual")} aria-expanded={editing === "usual"}>
-          {editing === "usual" ? "Stop editing" : format.builtIn ? "Change usual price" : "Edit"}
+        <button className="link" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+          {editing ? "Stop editing" : format.builtIn ? "Change usual price" : "Edit"}
         </button>
         {!format.builtIn && (
           <button className="link" onClick={remove.run} disabled={remove.busy}>
             Delete
           </button>
         )}
-        <Status error={remove.error || reset.error} notice="" />
+        <Status error={remove.error} notice="" />
       </div>
-      {editing === "here" && <PriceForm format={format} cinema={cinema} onSaved={onSaved} />}
-      {editing === "usual" && <FormatForm format={format} onSaved={onSaved} />}
+      {editing && <FormatForm format={format} onSaved={onSaved} />}
     </li>
   );
 }
 
-function PriceForm({ format, cinema, onSaved }: { format: Format; cinema: AdminCinema; onSaved: () => void }) {
+// Every format's price at a cinema. One cleared or set to its usual price goes back to the usual price; only the
+// formats that changed are sent.
+function CinemaPricesForm({ cinema, formats, onSaved }: { cinema: AdminCinema; formats: Format[]; onSaved: () => void }) {
   const { busy, error, notice, run } = useForm({});
 
   return (
@@ -738,26 +718,41 @@ function PriceForm({ format, cinema, onSaved }: { format: Format; cinema: AdminC
       className="fields"
       onSubmit={(e) =>
         run(e, async (f) => {
-          const priceCents = Math.round(Number(f.price) * 100);
-          await api.put(`/admin/cinemas/${cinema.cinemaID}/prices/${format.formatID}`, { priceCents });
+          const path = (format: Format) => `/admin/cinemas/${cinema.cinemaID}/prices/${format.formatID}`;
+          await Promise.all(
+            formats.map((format) => {
+              const own = cinema.prices.find((p) => p.formatID === format.formatID)?.priceCents;
+              const entered = f[format.formatID] === "" ? format.basePriceCents : Math.round(Number(f[format.formatID]) * 100);
+              const next = entered === format.basePriceCents ? undefined : entered;
+              if (next === own) return;
+              return next === undefined ? api.del(path(format)) : api.put(path(format), { priceCents: next });
+            }),
+          );
           onSaved();
-          return `${format.name} at ${cinema.name} saved.`;
+          return "Prices saved.";
         })
       }
     >
-      <Field
-        label={`Price per seat at ${cinema.name} ($)`}
-        name="price"
-        type="number"
-        required
-        min={0.5}
-        max={1000}
-        step={0.01}
-        defaultValue={(priceAt(cinema, format) / 100).toFixed(2)}
-      />
+      <p className="rule">
+        What a seat in each format costs here, before its seat type's surcharge. Clear one to charge its usual price.
+      </p>
+      <div className="pair">
+        {formats.map((format) => (
+          <Field
+            key={format.formatID}
+            label={`${format.name} (usual ${money.format(format.basePriceCents / 100)})`}
+            name={format.formatID}
+            type="number"
+            min={0.5}
+            max={1000}
+            step={0.01}
+            defaultValue={(priceAt(cinema, format) / 100).toFixed(2)}
+          />
+        ))}
+      </div>
       <Status error={error} notice={notice} />
       <button className="primary" disabled={busy}>
-        {busy ? "Saving…" : "Save price"}
+        {busy ? "Saving…" : "Save prices"}
       </button>
     </form>
   );
