@@ -78,11 +78,11 @@ cd backend
 go run ./cmd
 ```
 
-Tests that need Postgres (e.g. listing bookings) skip unless `DATABASE_URL` is set; CI runs them against Postgres 18. They work in a transaction that's rolled back, but point them at a dev database anyway:
+Tests that need Postgres (e.g. listing bookings) skip unless `DATABASE_URL` is set, and the seat-hold tests skip unless `REDIS_ADDRESS` is; CI runs them against Postgres 18 and Redis 8. They roll back or delete what they add, but point them at a dev database anyway:
 
 ```sh
 cd backend
-DATABASE_URL=postgres://booking:booking@localhost:5432/booking go test ./...
+DATABASE_URL=postgres://booking:booking@localhost:5432/booking REDIS_ADDRESS=localhost:6379 go test ./...
 ```
 
 ### Docker

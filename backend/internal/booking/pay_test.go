@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +21,8 @@ import (
 	"time"
 )
 
-// fakeStripe serves GET /payment_intents/{id} from intents and records POST /refunds, marking the intent refunded.
+// fakeStripe keeps payment intents: it makes unpaid ones from POST /payment_intents, serves them, and records POST
+// /refunds, marking the intent refunded.
 type fakeStripe struct {
 	mu       sync.Mutex
 	intents  map[string]stripe.PaymentIntent
@@ -33,6 +33,17 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/payment_intents":
+		r.ParseForm()
+		amount, _ := strconv.Atoi(r.PostForm.Get("amount"))
+		pi := stripe.PaymentIntent{ID: fmt.Sprintf("pi_new_%d", len(f.intents)), Amount: amount, Status: "requires_payment_method", Metadata: map[string]string{}}
+		for k, v := range r.PostForm {
+			if name, ok := strings.CutPrefix(k, "metadata["); ok {
+				pi.Metadata[strings.TrimSuffix(name, "]")] = v[0]
+			}
+		}
+		f.intents[pi.ID] = pi
+		json.NewEncoder(w).Encode(pi)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/payment_intents/"):
 		pi, ok := f.intents[strings.TrimPrefix(r.URL.Path, "/payment_intents/")]
 		if !ok {
@@ -61,12 +72,7 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // showing, as does a full refund in Stripe's dashboard. Needs DATABASE_URL. The booking code commits, so rows are
 // deleted after.
 func TestPayAndCancel(t *testing.T) {
-	if os.Getenv("DATABASE_URL") == "" {
-		t.Skip("DATABASE_URL not set")
-	}
 	ctx := context.Background()
-	db.Connect(ctx)
-	db.Migrate()
 	t.Setenv("REDIS_ADDRESS", "127.0.0.1:1") // holds are skipped
 	rdb.Connect(ctx)
 	t.Setenv("STRIPE_SECRET_KEY", "sk_test")
@@ -75,38 +81,8 @@ func TestPayAndCancel(t *testing.T) {
 	defer srv.Close()
 	stripe.API = srv.URL
 
-	one := func(sql string, args ...any) string {
-		t.Helper()
-		var id string
-		if err := db.Pool.QueryRow(ctx, sql, args...).Scan(&id); err != nil {
-			t.Fatalf("%s: %v", sql, err)
-		}
-		return id
-	}
-	alice := one(`INSERT INTO users (first_name, last_name, email) VALUES ('A', 'A', 'alice@pay.test') RETURNING user_id`)
-	bob := one(`INSERT INTO users (first_name, last_name, email) VALUES ('B', 'B', 'bob@pay.test') RETURNING user_id`)
-	movie := one(`INSERT INTO movies (title, genre, runtime_minutes, rating) VALUES ('Pay test', 'Drama', 90, 'M') RETURNING movie_id`)
-	room := one(`WITH c AS (INSERT INTO cinemas (name, address, city, state, country, postal_code, lat, lng, time_zone)
-		VALUES ('Pay test', '1 Test St', 'Melbourne', 'VIC', 'AU', '3000', -37.81, 144.96, 'Australia/Melbourne') RETURNING cinema_id)
- INSERT INTO rooms (cinema_id, name, capacity) SELECT cinema_id, 'Pay test screen', 3 FROM c RETURNING room_id`)
-	format := one(`INSERT INTO event_formats (name, base_price_cents) VALUES ('Pay test', 1500) RETURNING format_id`)
-	t.Cleanup(func() {
-		db.Pool.Exec(ctx, `DELETE FROM outbox WHERE key = ANY($1::text[])`, []string{alice, bob})
-		db.Pool.Exec(ctx, `DELETE FROM users WHERE user_id = ANY($1::uuid[])`, []string{alice, bob}) // and their bookings
-		db.Pool.Exec(ctx, `DELETE FROM events WHERE room_id = $1`, room)
-		db.Pool.Exec(ctx, `DELETE FROM rooms WHERE room_id = $1`, room)
-		db.Pool.Exec(ctx, `DELETE FROM cinemas WHERE name = 'Pay test'`)
-		db.Pool.Exec(ctx, `DELETE FROM movies WHERE movie_id = $1`, movie)
-		db.Pool.Exec(ctx, `DELETE FROM event_formats WHERE format_id = $1`, format)
-	})
-	var seats []string
-	for _, n := range []int{1, 2, 3} {
-		seats = append(seats, one(`INSERT INTO seats (room_id, row_label, seat_number) VALUES ($1, 'A', $2) RETURNING seat_id`, room, n))
-	}
-	event := func(in time.Duration) string {
-		return one(`INSERT INTO events (starts_at, room_id, movie_id, format_id) VALUES ($1, $2, $3, $4) RETURNING event_id`,
-			time.Now().Add(in), room, movie, format)
-	}
+	v := newVenue(t)
+	alice, bob, seats, event := v.alice, v.bob, v.seats, v.event
 	later, soon := event(3*time.Hour), event(30*time.Minute)
 	pay := func(id, eventID, userID string, amount int, seatIDs ...string) {
 		fake.intents[id] = stripe.PaymentIntent{ID: id, Amount: amount, Status: "succeeded", Metadata: map[string]string{
