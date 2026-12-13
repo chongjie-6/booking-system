@@ -165,7 +165,10 @@ npm run dev      # dev server
 npm run build    # type-check and production build
 npm run lint
 npm test         # vitest
+npm run e2e      # end-to-end tests
 ```
+
+The end-to-end tests (`e2e/`) book seats in a real browser, pay, then scan the ticket at the door, against the real backend and the built site. They need Go, plus Postgres and Redis (`docker compose up -d postgres redis`), and once, `npx playwright install chromium`. They run on their own ports, and each run deletes and remakes a `booking_e2e` database next to the one in `DATABASE_URL`, so the dev database isn't touched. Stripe is a fake (`e2e/stripe.ts`), so they don't cover its real card form; no emails are sent. A failure leaves a trace in `e2e/.out/results` and the backend's log beside it.
 
 On Windows, run the tests from a path with an upper-case drive letter (`C:\...`, as PowerShell gives). Vitest loads itself twice from a lower-case `c:\...` path, as some editor terminals give, and every test file then fails in `describe`.
 

@@ -3,6 +3,7 @@
 package stripe
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -19,8 +20,9 @@ import (
 	"time"
 )
 
-// API is Stripe's base URL. A var so tests can point it at a fake.
-var API = "https://api.stripe.com/v1"
+// API is Stripe's base URL. A var, and settable with STRIPE_API_URL, so tests can point it at a fake. It's read before
+// .env loads, so a stray line there can't send payments elsewhere.
+var API = cmp.Or(os.Getenv("STRIPE_API_URL"), "https://api.stripe.com/v1")
 
 var client = &http.Client{Timeout: 15 * time.Second}
 

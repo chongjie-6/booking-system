@@ -7,7 +7,7 @@ import { defineConfig } from 'vite'
 // Paths aren't rewritten: the refresh cookie is scoped to /auth. Add each new API prefix here.
 // Page loads ask for HTML and stay with Vite, so app URLs like /movies/:id never reach the API.
 const api = {
-  target: 'http://localhost:8080',
+  target: process.env.API_URL ?? 'http://localhost:8080', // API_URL is for the end-to-end tests
   bypass: (req: { headers: { accept?: string }; url?: string }) =>
     req.headers.accept?.includes('text/html') ? req.url : undefined,
 }
