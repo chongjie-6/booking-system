@@ -121,6 +121,9 @@
     font-weight: 600;
     text-decoration: none;
     white-space: nowrap;
+    transition:
+      color 0.2s,
+      border-color 0.2s;
 
     &:hover {
       color: var(--paper);
@@ -135,6 +138,18 @@
     &:focus-visible {
       outline-offset: -2px;
     }
+  }
+}
+
+/* Each part mounts afresh when its tab is chosen, so this plays on every switch. */
+.admin-head ~ * {
+  animation: area-in 0.25s ease-out;
+}
+
+@keyframes area-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 
