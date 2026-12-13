@@ -844,6 +844,7 @@ function CheckIn() {
   const [scanning, setScanning] = useState(false);
   // The booking just checked in here, so it doesn't look like one that was used before.
   const [done, setDone] = useState("");
+  const [busy, setBusy] = useState(false);
   const [checkError, setCheckError] = useState("");
   const {
     data: found,
@@ -866,15 +867,17 @@ function CheckIn() {
   }
 
   async function checkIn(b: DoorBooking) {
-    setDone(b.bookingID);
+    setBusy(true);
     setCheckError("");
     try {
       await api.post(`/admin/bookings/${b.bookingID}/check-in`);
+      setDone(b.bookingID);
     } catch (err) {
-      setDone("");
       setCheckError((err as Error).message);
+      refetch();
+    } finally {
+      setBusy(false);
     }
-    refetch();
   }
 
   return (
@@ -903,21 +906,19 @@ function CheckIn() {
                   {formatTime(start, b.timeZone)} · {b.room} · Seats{" "}
                   {b.seats.join(", ")} · {b.tickets}
                 </p>
-                {!checkedIn ? (
+                {done === b.bookingID ? (
+                  <p role="status">Checked in.</p>
+                ) : checkedIn ? (
+                  <p className="error" role="alert">
+                    Already checked in at {checkedIn}. These tickets have been used.
+                  </p>
+                ) : (
                   <div className="row-actions">
-                    <button className="primary" onClick={() => checkIn(b)} disabled={done === b.bookingID}>
+                    <button className="primary" onClick={() => checkIn(b)} disabled={busy}>
                       Check in {b.seats.length}{" "}
                       {b.seats.length === 1 ? "person" : "people"}
                     </button>
                   </div>
-                ) : done === b.bookingID ? (
-                  <p className="rule" role="status">
-                    Checked in at {checkedIn}.
-                  </p>
-                ) : (
-                  <p className="error" role="alert">
-                    Already checked in at {checkedIn}. These tickets have been used.
-                  </p>
                 )}
               </li>
             );

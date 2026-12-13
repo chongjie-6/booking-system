@@ -103,11 +103,13 @@ it("checks a booking in by its reference, and warns when it's used again", async
   fireEvent.click(screen.getByRole("button", { name: "Find booking" }));
   expect(await screen.findByText(/Seats C4, C5 · 1 Adult, 1 Child/)).toBeTruthy();
 
-  booking.checkedInAt = "2026-06-01T08:50:00Z";
+  // It says so once the check-in itself works, as looking the booking up again could fail on a door's patchy wifi.
   fireEvent.click(screen.getByRole("button", { name: "Check in 2 people" }));
-  expect(await screen.findByText(/^Checked in at 6:50\spm/)).toBeTruthy();
+  expect(await screen.findByText("Checked in.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check in 2 people" })).toBeNull();
   expect(fetch).toHaveBeenCalledWith("/admin/bookings/b/check-in", expect.objectContaining({ method: "POST" }));
 
+  booking.checkedInAt = "2026-06-01T08:50:00Z";
   fireEvent.click(screen.getByRole("button", { name: "Find booking" }));
   expect((await screen.findByRole("alert")).textContent).toMatch(/Already checked in at 6:50\spm/);
 });
