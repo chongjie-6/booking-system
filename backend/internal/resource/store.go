@@ -83,7 +83,7 @@ func dbListSeats(ctx context.Context, eventID string) ([]Seat, error) {
 // dbListTicketTypes fetches every ticket type, smallest discount first, so full price leads. Takes a context; returns
 // them or the database error.
 func dbListTicketTypes(ctx context.Context) ([]TicketType, error) {
-	rows, _ := db.Pool.Query(ctx, `SELECT ticket_type_id, name, note, discount_cents FROM ticket_types ORDER BY discount_cents, name`)
+	rows, _ := db.Pool.Query(ctx, `SELECT ticket_type_id, name, note, discount_cents, under_18 FROM ticket_types ORDER BY discount_cents, name`)
 	return pgx.CollectRows(rows, pgx.RowToStructByName[TicketType])
 }
 

@@ -14,7 +14,8 @@ import (
 )
 
 // TestTicketTypes checks each seat is charged and booked at its own ticket type, that a booking keeps the types and
-// prices it was made at, and that a payment is refunded when its type has gone or got dearer since. Needs DATABASE_URL.
+// prices it was made at, that 18+ films sell no tickets for under-18s, and that a payment is refunded when its type has
+// gone or got dearer since. Needs DATABASE_URL.
 func TestTicketTypes(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("REDIS_ADDRESS", "127.0.0.1:1") // holds are skipped
@@ -53,6 +54,31 @@ func TestTicketTypes(t *testing.T) {
 		t.Fatalf("A1 full at %d and A2 child at %d, want 1500 and 1000", full, child)
 	}
 
+	// Nobody under 18 may see an 18+ film, however staff write its rating, so it sells no tickets meant for them.
+	rate := func(rating string) {
+		exec(`UPDATE movies SET rating = $1 WHERE movie_id = (SELECT movie_id FROM events WHERE event_id = $2)`, rating, event)
+	}
+	for _, rating := range []string{"R18+", "R 18+", "X18+"} {
+		rate(rating)
+		if _, err := checkSeats(ctx, db.Pool, event, v.seats[2:], []string{v.child}); !errors.Is(err, errAdultsOnly) {
+			t.Fatalf("a child's ticket for an %s film = %v, want errAdultsOnly", rating, err)
+		}
+		if _, err := checkSeats(ctx, db.Pool, event, v.seats[2:], []string{v.full}); err != nil {
+			t.Fatalf("a full ticket for an %s film = %v", rating, err)
+		}
+	}
+	// Paid for before the film was rated 18+, so it can't be booked.
+	paid("pi_r18", 1000, v.seats[2:], []string{v.child})
+	if _, err := confirm(ctx, "pi_r18", event, v.alice); err == nil || !strings.Contains(err.Error(), "refunded") {
+		t.Fatalf("book a child's ticket for an R 18+ film = %v, want a refund", err)
+	}
+	// Under-15s can see an MA 15+ film with a parent, so it still sells them tickets.
+	rate("MA15+")
+	if _, err := checkSeats(ctx, db.Pool, event, v.seats[2:], []string{v.child}); err != nil {
+		t.Fatalf("a child's ticket for an MA15+ film = %v", err)
+	}
+	rate("M")
+
 	// Renaming, repricing or deleting a type leaves bookings as they were sold.
 	exec(`UPDATE ticket_types SET name = 'Renamed test', discount_cents = 900 WHERE ticket_type_id = $1`, v.child)
 	got, err := dbListUserBookings(ctx, db.Pool, v.alice, b.Ref)
@@ -79,8 +105,8 @@ func TestTicketTypes(t *testing.T) {
 	if _, err := confirm(ctx, "pi_gone", event, v.alice); err == nil || !strings.Contains(err.Error(), "refunded") {
 		t.Fatalf("book with a deleted type = %v, want a refund", err)
 	}
-	if got := strings.Join(fake.refunded, ","); got != "pi_old_price,pi_gone" {
-		t.Fatalf("refunded %s, want pi_old_price and pi_gone", got)
+	if got := strings.Join(fake.refunded, ","); got != "pi_r18,pi_old_price,pi_gone" {
+		t.Fatalf("refunded %s, want pi_r18, pi_old_price and pi_gone", got)
 	}
 }
 

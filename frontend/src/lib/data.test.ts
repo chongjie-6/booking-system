@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  adultsOnly,
   canCancel,
   dayKey,
   distanceKm,
@@ -144,10 +145,15 @@ describe("data", () => {
     expect(hoursToday({ opens: null, closes: null, note: "Christmas Day" })).toBe("Closed today · Christmas Day");
   });
 
+  it("tells 18+ films however their rating is written", () => {
+    for (const r of ["R18+", "R 18+", "r18+", "X 18+"]) expect(adultsOnly(r)).toBe(true);
+    for (const r of ["MA15+", "M", "PG", ""]) expect(adultsOnly(r)).toBe(false);
+  });
+
   it("formats seats, tickets and totals", () => {
-    const adult = { ticketTypeID: "a", name: "Adult", note: "", discountCents: 0 };
-    const child = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500 };
-    const free = { ticketTypeID: "f", name: "Carer", note: "", discountCents: 100000 };
+    const adult = { ticketTypeID: "a", name: "Adult", note: "", discountCents: 0, under18: false };
+    const child = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500, under18: true };
+    const free = { ticketTypeID: "f", name: "Carer", note: "", discountCents: 100000, under18: false };
     expect(seatLabel({ row: "C", number: 4 })).toBe("C4");
     expect(total([{ priceCents: 1550, ticket: child }, { priceCents: 1550, ticket: adult }, { priceCents: 1850, ticket: adult }])).toBe("$44.50");
     expect(total([{ priceCents: 1550, ticket: free }])).toBe("$0.50"); // the least Stripe takes, as on the backend

@@ -27,11 +27,13 @@ type formatRequest struct {
 	BasePriceCents int    `json:"basePriceCents" validate:"min=50,max=100000"`
 }
 
-// ticketTypeRequest is a ticket type to add or replace. Note says who can have one, e.g. "under 15".
+// ticketTypeRequest is a ticket type to add or replace. Note says who can have one, e.g. "under 15"; Under18 types
+// aren't sold for 18+ films.
 type ticketTypeRequest struct {
 	Name          string `json:"name" validate:"required,max=50"`
 	Note          string `json:"note" validate:"max=100"`
 	DiscountCents int    `json:"discountCents" validate:"min=0,max=100000"`
+	Under18       bool   `json:"under18"`
 }
 
 // surchargeRequest is what a seat type adds to the format's price.

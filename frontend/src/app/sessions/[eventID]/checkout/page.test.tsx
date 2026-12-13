@@ -19,7 +19,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const child = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500 };
+const child = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500, under18: true };
 const seats: ChosenSeat[] = [{ seatID: "s", row: "F", number: 6, type: "standard", priceCents: 2150, taken: false, ticket: child }];
 const showtime: Showtime = {
   id: "e",

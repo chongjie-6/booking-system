@@ -21,8 +21,8 @@ const seat = (number: number, taken = false): Seat => ({
   priceCents: 1650,
   taken,
 });
-const adult: TicketType = { ticketTypeID: "a", name: "Adult", note: "", discountCents: 0 };
-const child: TicketType = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500 };
+const adult: TicketType = { ticketTypeID: "a", name: "Adult", note: "", discountCents: 0, under18: false };
+const child: TicketType = { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500, under18: true };
 const chosen = (number: number, ticket = adult): ChosenSeat => ({ ...seat(number), ticket });
 const showtime: Showtime = {
   id: "e",
@@ -51,13 +51,13 @@ function Probe() {
   return <output data-testid="entry">{JSON.stringify(useLocation().state)}</output>;
 }
 
-const open = (state: Entry | null, load: () => Response) => {
+const open = (state: Entry | null, load: () => Response, film = showtime) => {
   vi.stubGlobal("fetch", vi.fn(async (path: string) => (path === "/ticket-types" ? Response.json({ data: [adult, child] }) : load())));
   render(
     <StrictMode>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter initialEntries={[{ pathname: "/sessions/e", state }]}>
-          <SeatPicker showtime={showtime} />
+          <SeatPicker showtime={film} />
           <Probe />
         </MemoryRouter>
       </QueryClientProvider>
@@ -102,6 +102,16 @@ it("prices each seat by who it's for, and keeps that in the history entry", asyn
   fireEvent.click(screen.getByRole("button", { name: "Change ticket types" }));
   expect(document.activeElement).toBe(first);
   expect(JSON.parse(screen.getByTestId("entry").textContent!)).toEqual({ seats: [chosen(1, child), chosen(2), chosen(3, child)] });
+});
+
+it("offers no tickets for under-18s to an 18+ film", async () => {
+  const r18 = { ...showtime, movie: { ...showtime.movie, rating: "R18+" } };
+  open({ seats: [chosen(1, child)] }, () => Response.json({ data: [seat(1), seat(2)] }), r18);
+
+  const first = await screen.findByRole<HTMLSelectElement>("combobox", { name: "F1" });
+  expect([...first.options].map((o) => o.textContent)).toEqual(["Adult: $16.50"]);
+  expect(screen.getByText("This film is R18+, so there are no tickets for under-18s.")).toBeTruthy();
+  expect(screen.getByText("$16.50")).toBeTruthy();
 });
 
 it("loads the seats again after a failure", async () => {

@@ -313,7 +313,7 @@ func TestTicketTypes(t *testing.T) {
 			t.Fatalf("%s = %d, want %d", what, got, want)
 		}
 	}
-	child := ticketTypeRequest{Name: "Admin test child", Note: "under 15", DiscountCents: 500}
+	child := ticketTypeRequest{Name: "Admin test child", Note: "under 15", DiscountCents: 500, Under18: true}
 
 	status, id := call(CreateTicketType, http.MethodPost, "", child)
 	want("create", status, http.StatusCreated)
@@ -328,10 +328,10 @@ func TestTicketTypes(t *testing.T) {
 	status, _ = call(UpdateTicketType, http.MethodPut, "not-a-uuid", child)
 	want("update an unknown type", status, http.StatusNotFound)
 
-	var name, note string
-	var discount int
-	db.Pool.QueryRow(ctx, `SELECT name, note, discount_cents FROM ticket_types WHERE ticket_type_id = $1`, id).Scan(&name, &note, &discount)
-	if got := (ticketTypeRequest{name, note, discount}); got != child {
+	var got ticketTypeRequest
+	db.Pool.QueryRow(ctx, `SELECT name, note, discount_cents, under_18 FROM ticket_types WHERE ticket_type_id = $1`, id).
+		Scan(&got.Name, &got.Note, &got.DiscountCents, &got.Under18)
+	if got != child {
 		t.Fatalf("after updating = %+v, want %+v", got, child)
 	}
 

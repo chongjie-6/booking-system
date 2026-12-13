@@ -60,7 +60,7 @@ func Release(w http.ResponseWriter, r *http.Request) {
 
 // Pay refreshes the user's hold on the seats and starts a Stripe payment for their tickets, which go in its metadata, so
 // the booking is for exactly what was paid for. Takes the event ID in the path and a payRequest body; responds 200 with a
-// paymentResponse, or 400, 404 no upcoming showing, 409 seat taken or ticket type gone, 503 Stripe not set up or unreachable.
+// paymentResponse, or 400, 404 no upcoming showing, 409 seat taken, ticket type gone or for under-18s at an 18+ film, 503 Stripe not set up or unreachable.
 func Pay(w http.ResponseWriter, r *http.Request) {
 	if !stripe.Enabled() {
 		response.Error(w, errNoPayments)
@@ -369,9 +369,10 @@ func refOf(bookingID string) string {
 	return strings.ToUpper(bookingID[len(bookingID)-8:])
 }
 
-// checkSeats makes sure the showing hasn't started, every seat is in its room and unbooked, and every ticket type exists.
-// Takes a context, querier, event ID, seats, and each one's ticket type (nil to leave types out); returns the showing's room
-// and the tickets' total, errNoShowing, errSeatsTaken, errNoTicketType, or the database error.
+// checkSeats makes sure the showing hasn't started, every seat is in its room and unbooked, and every ticket type exists
+// and can be sold for the film. Takes a context, querier, event ID, seats, and each one's ticket type (nil to leave types
+// out); returns the showing's room and the tickets' total, errNoShowing, errSeatsTaken, errNoTicketType, errAdultsOnly,
+// or the database error.
 func checkSeats(ctx context.Context, q db.Querier, eventID string, seatIDs, typeIDs []string) (freeSeats, error) {
 	f, err := dbFreeSeats(ctx, q, eventID, seatIDs, typeIDs)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); errors.Is(err, pgx.ErrNoRows) || ok && pgErr.Code == "22P02" { // 22P02: not a UUID
@@ -385,6 +386,9 @@ func checkSeats(ctx context.Context, q db.Querier, eventID string, seatIDs, type
 	}
 	if typeIDs != nil && f.Typed < len(seatIDs) {
 		return f, errNoTicketType
+	}
+	if f.Underage > 0 {
+		return f, errAdultsOnly
 	}
 	return f, nil
 }

@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// venue is two users and a three-seat screen to book: seats A1 to A3 at $15 each, at showings made by event. full and
-// child are ticket types, "Full test" at that price and "Child test" at $5 off.
+// venue is two users and a three-seat screen to book: seats A1 to A3 at $15 each, at showings of an M film made by event.
+// full and child are ticket types, "Full test" at that price and "Child test" at $5 off, for under-18s.
 type venue struct {
 	alice, bob  string
 	full, child string
@@ -43,7 +43,7 @@ func newVenue(t *testing.T) venue {
 		INSERT INTO rooms (cinema_id, name, capacity) SELECT cinema_id, 'Pay test screen', 3 FROM c RETURNING room_id`)
 	format := one(`INSERT INTO event_formats (name, base_price_cents) VALUES ('Pay test', 1500) RETURNING format_id`)
 	full := one(`INSERT INTO ticket_types (name, note, discount_cents) VALUES ('Full test', '', 0) RETURNING ticket_type_id`)
-	child := one(`INSERT INTO ticket_types (name, note, discount_cents) VALUES ('Child test', 'Under 15', 500) RETURNING ticket_type_id`)
+	child := one(`INSERT INTO ticket_types (name, note, discount_cents, under_18) VALUES ('Child test', 'Under 15', 500, true) RETURNING ticket_type_id`)
 	t.Cleanup(func() {
 		db.Pool.Exec(ctx, `DELETE FROM ticket_types WHERE ticket_type_id = ANY($1::uuid[])`, []string{full, child})
 		db.Pool.Exec(ctx, `DELETE FROM outbox WHERE key = ANY($1::text[])`, []string{alice, bob})

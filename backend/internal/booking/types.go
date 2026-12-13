@@ -41,12 +41,14 @@ type Booking struct {
 }
 
 // freeSeats is how many of the asked-for seats a showing can still sell, with the showing's room, what the tickets cost
-// together (see ticketPrice), and how many were given a ticket type that exists.
+// together (see ticketPrice), how many were given a ticket type that exists, and how many of those are for under-18s
+// while the film is 18+.
 type freeSeats struct {
 	RoomID     string `db:"room_id"`
 	TotalCents int    `db:"total_cents"`
 	Free       int    `db:"free"`
 	Typed      int    `db:"typed"`
+	Underage   int    `db:"underage"`
 }
 
 // lockedBooking is a booking being cancelled: its payment (nil if it was made before payments) and whether the

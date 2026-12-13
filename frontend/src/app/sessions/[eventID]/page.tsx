@@ -8,6 +8,7 @@ import { Poster, TmdbCredit } from "@/components/Poster";
 import { Steps } from "@/components/Steps";
 import {
   MAX_SEATS,
+  adultsOnly,
   formatDay,
   formatRuntime,
   formatTime,
@@ -42,11 +43,14 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
     gcTime: 0,
     staleTime: Infinity,
   });
-  const { all, ticketTypes = [] } = data ?? {};
+  const { all, ticketTypes: allTypes = [] } = data ?? {};
+  // The server refuses tickets for under-18s to an 18+ film, so they aren't offered.
+  const forAdults = adultsOnly(showtime.movie.rating);
+  const ticketTypes = forAdults ? allTypes.filter((t) => !t.under18) : allTypes;
   const taken = new Set(all?.filter((s) => s.taken).map((s) => s.seatID));
   // The chosen seats live in this page's history entry, so refresh, and Back from checkout, return with them.
   const entry = location.state as Entry | null;
-  // Each keeps its ticket type, at its price now, or gets the first if staff have deleted it since.
+  // Each keeps its ticket type, at its price now, or gets the first if it's gone or can't be sold for this film.
   const seats = (entry?.seats ?? [])
     .filter((s) => !taken.has(s.seatID))
     .map((s) => ({
@@ -238,6 +242,9 @@ export default function SeatPicker({ showtime }: { showtime: Showtime }) {
                 </label>
               ))}
             </div>
+            {forAdults && allTypes.some((t) => t.under18) && (
+              <p className="rule">This film is {showtime.movie.rating}, so there are no tickets for under-18s.</p>
+            )}
             <p className="rule">Bring proof of age or concession. We check it at the door.</p>
           </section>
         )}

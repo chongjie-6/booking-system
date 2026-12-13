@@ -99,13 +99,16 @@ func Holders(ctx context.Context, eventID string, seatIDs []string) []string {
 const ticketPrice = `GREATEST(50, f.base_price_cents + sts.surcharge_cents + c.surcharge_cents - COALESCE(tt.discount_cents, 0))`
 
 // dbFreeSeats counts the seats in seatIDs that are in the showing's room and not booked yet, with the room and what they
-// cost together at the ticket types in typeIDs, which are in the same order (nil for full price). Returns pgx.ErrNoRows
-// if there's no showing with that ID still to start.
+// cost together at the ticket types in typeIDs, which are in the same order (nil for full price). An 18+ rating is
+// matched however staff wrote it ("R18+", "R 18+"), as the frontend's adultsOnly does. Returns pgx.ErrNoRows if there's
+// no showing with that ID still to start.
 func dbFreeSeats(ctx context.Context, q db.Querier, eventID string, seatIDs, typeIDs []string) (freeSeats, error) {
 	rows, _ := q.Query(ctx, `
 	SELECT e.room_id, sum(`+ticketPrice+`) AS total_cents,
-	count(s.seat_id) FILTER (WHERE bs.seat_id IS NULL) AS free, count(tt.ticket_type_id) AS typed
+	count(s.seat_id) FILTER (WHERE bs.seat_id IS NULL) AS free, count(tt.ticket_type_id) AS typed,
+	count(*) FILTER (WHERE tt.under_18 AND m.rating ~ '18\s*\+') AS underage
 	FROM events e
+	JOIN movies m ON m.movie_id = e.movie_id
 	JOIN event_formats f USING (format_id)
 	JOIN rooms r ON r.room_id = e.room_id
 	JOIN cinemas c ON c.cinema_id = r.cinema_id

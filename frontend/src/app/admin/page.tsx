@@ -615,6 +615,7 @@ function TicketTypeItem({
         {type.name}
         {type.note && ` (${type.note})`} ·{" "}
         {type.discountCents ? `${money.format(type.discountCents / 100)} off` : "full price"}
+        {type.under18 && " · not for 18+ films"}
       </p>
       <div className="row-actions">
         <button
@@ -653,6 +654,7 @@ function TicketTypeForm({
             name: f.name.trim(),
             note: f.note.trim(),
             discountCents: Math.round(Number(f.discount) * 100),
+            under18: f.under18 === "on",
           };
           if (type) await api.put(`/admin/ticket-types/${type.ticketTypeID}`, body);
           else {
@@ -690,6 +692,10 @@ function TicketTypeForm({
         maxLength={100}
         defaultValue={type?.note}
       />
+      <label className="check">
+        <input type="checkbox" name="under18" defaultChecked={type?.under18} />
+        For under-18s, so not sold for 18+ films
+      </label>
       <Status error={error} notice={notice} />
       <button className="primary" disabled={busy}>
         {busy ? "Saving…" : type ? "Save ticket type" : "Add ticket type"}

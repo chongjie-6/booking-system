@@ -56,7 +56,8 @@ export default function Terms() {
         </li>
         <li>
           By law, anyone under 15 needs a parent or guardian with them for an MA
-          15+ film, and nobody under 18 can see an R 18+ film. We may ask for ID.
+          15+ film, and nobody under 18 can see an R 18+ film, so we don't sell
+          child tickets for them. We may ask for ID.
         </li>
       </ul>
 

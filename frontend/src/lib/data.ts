@@ -60,8 +60,12 @@ export type Seat = {
   taken: boolean
 }
 
-// Shape returned by GET /ticket-types, smallest discount first. note says who can have one, e.g. 'under 15'.
-export type TicketType = { ticketTypeID: string; name: string; note: string; discountCents: number }
+// Shape returned by GET /ticket-types, smallest discount first. note says who can have one, e.g. 'under 15'; under18
+// types aren't sold for 18+ films.
+export type TicketType = { ticketTypeID: string; name: string; note: string; discountCents: number; under18: boolean }
+
+// Whether a film is for adults only, however its rating is written, e.g. 'R18+' or 'R 18+'. Matches the backend.
+export const adultsOnly = (rating: string) => /18\s*\+/.test(rating)
 
 // A seat being booked, with who it's for
 export type ChosenSeat = Seat & { ticket: TicketType }

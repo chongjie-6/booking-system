@@ -60,11 +60,14 @@ func dbSaveFormat(ctx context.Context, q db.Querier, formatID string, f formatRe
 // dbSaveTicketType inserts a ticket type (typeID "") or replaces one. Takes a context, querier, its ID and request;
 // returns its ID, pgx.ErrNoRows if there's no such type, or the database error (23505 if the name is taken).
 func dbSaveTicketType(ctx context.Context, q db.Querier, typeID string, t ticketTypeRequest) (string, error) {
-	sql := `INSERT INTO ticket_types (name, note, discount_cents) VALUES (@name, @note, @discount) RETURNING ticket_type_id`
+	sql := `INSERT INTO ticket_types (name, note, discount_cents, under_18) VALUES (@name, @note, @discount, @under_18)
+	RETURNING ticket_type_id`
 	if typeID != "" {
-		sql = `UPDATE ticket_types SET name = @name, note = @note, discount_cents = @discount WHERE ticket_type_id = @id RETURNING ticket_type_id`
+		sql = `UPDATE ticket_types SET name = @name, note = @note, discount_cents = @discount, under_18 = @under_18
+		WHERE ticket_type_id = @id RETURNING ticket_type_id`
 	}
-	rows, _ := q.Query(ctx, sql, pgx.NamedArgs{"id": typeID, "name": t.Name, "note": t.Note, "discount": t.DiscountCents})
+	args := pgx.NamedArgs{"id": typeID, "name": t.Name, "note": t.Note, "discount": t.DiscountCents, "under_18": t.Under18}
+	rows, _ := q.Query(ctx, sql, args)
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
 }
 

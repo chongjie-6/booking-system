@@ -72,8 +72,8 @@ const asStaff = (found: unknown[] = []) => {
     if (path === "/ticket-types")
       return Response.json({
         data: [
-          { ticketTypeID: "a", name: "Adult", note: "", discountCents: 0 },
-          { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500 },
+          { ticketTypeID: "a", name: "Adult", note: "", discountCents: 0, under18: false },
+          { ticketTypeID: "c", name: "Child", note: "under 15", discountCents: 500, under18: true },
         ],
       });
     return Response.json({ data: path.startsWith("/admin/bookings") ? found : [] });
@@ -142,16 +142,17 @@ it("adds and edits ticket types", async () => {
   const fetch = asStaff();
   const section = within((await screen.findByRole("heading", { name: "Ticket types" })).closest("section")!);
   expect(section.getByText("Adult · full price")).toBeTruthy();
-  expect(section.getByText("Child (under 15) · $5.00 off")).toBeTruthy();
+  expect(section.getByText("Child (under 15) · $5.00 off · not for 18+ films")).toBeTruthy();
 
   fireEvent.change(section.getByRole("textbox", { name: /^Name/ }), { target: { value: "Senior" } });
   fireEvent.change(section.getByRole("textbox", { name: /^Who/ }), { target: { value: "65 and over" } });
   fireEvent.change(section.getByRole("spinbutton", { name: /off/ }), { target: { value: "4.5" } });
+  expect(section.getByRole<HTMLInputElement>("checkbox", { name: /under-18s/ }).checked).toBe(false);
   fireEvent.click(section.getByRole("button", { name: "Add ticket type" }));
   expect(await section.findByText("Senior added.")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith(
     "/admin/ticket-types",
-    expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Senior", note: "65 and over", discountCents: 450 }) }),
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Senior", note: "65 and over", discountCents: 450, under18: false }) }),
   );
 
   fireEvent.click(section.getAllByRole("button", { name: "Edit" })[1]);
@@ -159,6 +160,6 @@ it("adds and edits ticket types", async () => {
   expect(await section.findByText("Ticket type saved.")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith(
     "/admin/ticket-types/c",
-    expect.objectContaining({ method: "PUT", body: JSON.stringify({ name: "Child", note: "under 15", discountCents: 500 }) }),
+    expect.objectContaining({ method: "PUT", body: JSON.stringify({ name: "Child", note: "under 15", discountCents: 500, under18: true }) }),
   );
 });
