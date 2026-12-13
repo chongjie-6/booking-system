@@ -161,4 +161,6 @@ npm test         # vitest
 
 On Windows, run the tests from a path with an upper-case drive letter (`C:\...`, as PowerShell gives). Vitest loads itself twice from a lower-case `c:\...` path, as some editor terminals give, and every test file then fails in `describe`.
 
+The privacy policy (`/privacy`) and terms (`/terms`) describe what the code does: what's stored and for how long, which companies see it, the cookies, the 10-minute seat hold and the refund rules. Change them along with the code. The business details in `src/lib/business.ts` are placeholders; put the real ones in, and have a lawyer read both pages, before launch.
+
 Signed-in users reach `/account` from their name in the header: their bookings (`GET /bookings`), which they can cancel up to an hour before (`DELETE /bookings/{id}`), their name (`PATCH /user`), their email (`POST /auth/email`, which needs their password and changes nothing until the link sent to the new address is opened, which tells the old one), a password change (`POST /auth/password`), and deleting the account (`DELETE /auth/account`, with their password, once no bookings are upcoming). The confirmation page at `/bookings/{ref}` fetches the booking (`GET /bookings/{ref}`) when it's opened from a link rather than straight after booking.

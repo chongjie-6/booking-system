@@ -85,3 +85,10 @@ it("drops the hold timer once the seats are gone", async () => {
   expect(await screen.findByRole("button", { name: "Choose other seats" })).toBeTruthy();
   expect(screen.queryByText(/Seats held for/)).toBeNull();
 });
+
+it("links to the terms before paying, in a new tab so the seats stay held", async () => {
+  open(() => Response.json({}, { status: 500 }));
+  const link = await screen.findByRole("link", { name: /terms/ });
+  expect(link.getAttribute("href")).toBe("/terms");
+  expect(link.getAttribute("target")).toBe("_blank");
+});

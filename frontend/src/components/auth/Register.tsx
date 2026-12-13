@@ -1,5 +1,6 @@
 import { api, type User } from "@/lib/api";
 import { Field } from "@/components/Field";
+import { LegalLink } from "@/components/Legal";
 import { NewPasswordField } from "@/components/auth/NewPasswordField";
 import { Status } from "@/components/Status";
 import { useForm } from "@/hooks/form";
@@ -43,6 +44,10 @@ export function Register({
         />
         <NewPasswordField label="Password" name="password" />
       </div>
+      <p className="rule">
+        By creating an account you agree to our <LegalLink to="/terms">terms</LegalLink>. Our{" "}
+        <LegalLink to="/privacy">privacy policy</LegalLink> says what we do with your details.
+      </p>
       <Status error={error} notice={notice} />
       <button className="primary" disabled={busy}>
         {busy ? "Please wait…" : "Create account"}

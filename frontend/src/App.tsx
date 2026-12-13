@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { Header } from "@/components/Header";
+import { SiteFooter } from "@/components/Legal";
 import { Location } from "@/components/Location";
 import { Session } from "@/components/Session";
 import Checkout from "@/app/sessions/[eventID]/checkout/page";
@@ -11,6 +12,8 @@ import Account from "@/app/account/page";
 import Admin from "@/app/admin/page";
 import SeatPicker from "@/app/sessions/[eventID]/page";
 import Sessions from "@/app/sessions/page";
+import Privacy from "@/app/privacy/page";
+import Terms from "@/app/terms/page";
 import type { Entry } from "@/lib/routes";
 
 export default function App() {
@@ -51,9 +54,12 @@ export default function App() {
           <Route path="/account" element={<Account />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/bookings/:ref" element={<Done />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Location>
+      <SiteFooter />
     </>
   );
 }

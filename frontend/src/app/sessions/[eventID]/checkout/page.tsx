@@ -6,6 +6,7 @@ import { useBack } from "@/hooks/back";
 import { useCardForm, useHold, useSecondsLeft } from "@/hooks/checkout";
 import { useUser } from "@/hooks/user";
 import { money, totalCents, type Seat, type Showtime } from "@/lib/data";
+import { LegalLink } from "@/components/Legal";
 import { Still, TmdbCredit } from "@/components/Poster";
 import { Steps } from "@/components/Steps";
 import { Ticket } from "@/components/Ticket";
@@ -85,7 +86,8 @@ export default function Checkout({ showtime, seats }: { showtime: Showtime; seat
             <div className="card" ref={box} />
             <p className="rule">
               Cancel from your account up to an hour before the session for a
-              full refund.
+              full refund. By paying you agree to our{" "}
+              <LegalLink to="/terms">terms</LegalLink>.
             </p>
             {amount !== undefined && amount !== totalCents(seats) && (
               <p className="hint" role="status">
