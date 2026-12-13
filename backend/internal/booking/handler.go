@@ -7,6 +7,7 @@ import (
 	"booking-system/pkg/response"
 	"booking-system/pkg/stripe"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"rsc.io/qr"
 )
 
 // cancelWindow is how close to the showing a booking can still be cancelled and refunded.
@@ -179,6 +181,24 @@ func Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.Ok(w, bs[0], nil)
+}
+
+// QR draws a booking reference as a QR code for staff to scan at the door. It's public, as email apps load it without
+// signing in, and says nothing about whether the booking exists. Takes the ref in the path; responds 200 with a PNG, or 404.
+func QR(w http.ResponseWriter, r *http.Request) {
+	ref := r.PathValue("ref")
+	if _, err := hex.DecodeString(ref); err != nil || len(ref) != 8 {
+		response.Error(w, errNoBooking)
+		return
+	}
+	code, err := qr.Encode(strings.ToUpper(ref), qr.M)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Write(code.PNG())
 }
 
 // Cancel cancels one of the signed-in user's bookings, freeing its seats and refunding it in full, up to an hour

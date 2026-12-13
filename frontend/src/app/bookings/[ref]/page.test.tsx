@@ -53,6 +53,7 @@ it("shows the ticket for a booking opened from a link", async () => {
   expect(await screen.findByRole("heading", { name: "Toy Story" })).toBeTruthy();
   expect(screen.getByText("C4")).toBeTruthy();
   expect(screen.getByText("1 Child")).toBeTruthy();
+  expect(screen.getByRole("img", { name: /QR code/ }).getAttribute("src")).toBe("/bookings/AB12CD34/qr");
   expect(screen.getByText("Mildura · Screen 2")).toBeTruthy();
   expect(screen.getByText(/7:00\spm/)).toBeTruthy(); // 9:00 UTC on Mildura's clock, wherever the test runs
   expect(fetch).toHaveBeenCalledWith("/bookings/AB12CD34", expect.anything());

@@ -5,6 +5,7 @@ import { Auth } from "@/components/auth/Auth";
 import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
 import { useDelete, useForm } from "@/hooks/form";
+import { useScanner } from "@/hooks/scanner";
 import { useUser } from "@/hooks/user";
 import { Venues } from "@/app/admin/venues";
 import {
@@ -837,57 +838,55 @@ function StaffItem({
   );
 }
 
-// Finds bookings by the reference a customer shows at the door, and checks them in.
+// Finds bookings by the reference a customer shows at the door, scanned or typed, and checks them in.
 function CheckIn() {
   const [ref, setRef] = useState("");
-  // undefined until a search
-  const [found, setFound] = useState<DoorBooking[]>();
+  const [scanning, setScanning] = useState(false);
+  // The booking just checked in here, so it doesn't look like one that was used before.
+  const [done, setDone] = useState("");
   const [checkError, setCheckError] = useState("");
-  const { busy, error, notice, run } = useForm({});
-  const look = async (r: string) =>
-    setFound(
-      await api.get<DoorBooking[]>(
-        `/admin/bookings?ref=${encodeURIComponent(r)}`,
-      ),
-    );
+  const {
+    data: found,
+    error,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: ["/admin/bookings", ref],
+    queryFn: () => api.get<DoorBooking[]>(`/admin/bookings?ref=${encodeURIComponent(ref)}`),
+    enabled: !!ref,
+    gcTime: 0,
+  });
+
+  function look(text: string) {
+    const r = text.trim().toUpperCase();
+    setDone("");
+    setCheckError("");
+    if (r === ref) refetch();
+    else setRef(r);
+  }
 
   async function checkIn(b: DoorBooking) {
+    setDone(b.bookingID);
     setCheckError("");
     try {
       await api.post(`/admin/bookings/${b.bookingID}/check-in`);
     } catch (err) {
+      setDone("");
       setCheckError((err as Error).message);
     }
-    look(ref).catch(() => {});
+    refetch();
   }
 
   return (
     <>
-      <form
-        className="fields"
-        onSubmit={(e) =>
-          run(e, async (f) => {
-            setRef(f.ref.trim());
-            setCheckError("");
-            await look(f.ref.trim());
-            return "";
-          })
-        }
-      >
-        <Field
-          label="Booking reference"
-          name="ref"
-          required
-          pattern="\s*[0-9A-Fa-f]{8}\s*"
-          title="8 letters and digits, e.g. 3F9A01BC"
-        />
-        <Status error={error} notice={notice} />
-        <button className="primary" disabled={busy}>
-          {busy ? "Finding…" : "Find booking"}
+      <div>
+        <button className="primary" onClick={() => setScanning(!scanning)}>
+          {scanning ? "Stop scanning" : "Scan tickets"}
         </button>
-      </form>
+      </div>
+      {scanning && <Scanner onCode={look} />}
       {found && !found.length && (
-        <p className="none">
+        <p className="none" role="status">
           No booking with that reference for a showing that's still on.
         </p>
       )}
@@ -895,6 +894,7 @@ function CheckIn() {
         <ul className="showings">
           {found.map((b) => {
             const start = new Date(b.startsAt);
+            const checkedIn = b.checkedInAt && formatTime(new Date(b.checkedInAt), b.timeZone);
             return (
               <li key={b.bookingID}>
                 <p>
@@ -903,25 +903,58 @@ function CheckIn() {
                   {formatTime(start, b.timeZone)} · {b.room} · Seats{" "}
                   {b.seats.join(", ")} · {b.tickets}
                 </p>
-                {b.checkedInAt ? (
-                  <p className="rule">
-                    Checked in at{" "}
-                    {formatTime(new Date(b.checkedInAt), b.timeZone)}.
-                  </p>
-                ) : (
+                {!checkedIn ? (
                   <div className="row-actions">
-                    <button className="link" onClick={() => checkIn(b)}>
+                    <button className="primary" onClick={() => checkIn(b)} disabled={done === b.bookingID}>
                       Check in {b.seats.length}{" "}
                       {b.seats.length === 1 ? "person" : "people"}
                     </button>
                   </div>
+                ) : done === b.bookingID ? (
+                  <p className="rule" role="status">
+                    Checked in at {checkedIn}.
+                  </p>
+                ) : (
+                  <p className="error" role="alert">
+                    Already checked in at {checkedIn}. These tickets have been used.
+                  </p>
                 )}
               </li>
             );
           })}
         </ul>
       )}
-      <Status error={checkError} notice="" />
+      <Status error={checkError || (error?.message ?? "")} notice="" />
+      <form
+        className="fields"
+        onSubmit={(e) => {
+          e.preventDefault();
+          look(String(new FormData(e.currentTarget).get("ref")));
+        }}
+      >
+        <Field
+          label="Booking reference"
+          name="ref"
+          required
+          pattern="\s*[0-9A-Fa-f]{8}\s*"
+          title="8 letters and digits, e.g. 3F9A01BC"
+        />
+        <button className="secondary" disabled={isFetching}>
+          {isFetching ? "Finding…" : "Find booking"}
+        </button>
+      </form>
     </>
+  );
+}
+
+function Scanner({ onCode }: { onCode: (text: string) => void }) {
+  const { ref, error } = useScanner(onCode);
+
+  return error ? (
+    <p className="error" role="alert">
+      {error}
+    </p>
+  ) : (
+    <video className="scanner" ref={ref} aria-label="Camera. Point it at a ticket's QR code." />
   );
 }

@@ -136,6 +136,12 @@ mv data/dbip-country-lite.mmdb.tmp data/dbip-country-lite.mmdb
 
 Stop the server before replacing the file, and start it again afterwards. Set `GEOIP_DB_PATH` to keep the file somewhere else. Without the file, the server logs a warning and only compares IP ranges.
 
+### At the door
+
+Each ticket, on the site and in the confirmation email, has a QR code of its booking reference. Staff open `/admin` on a phone, tap **Scan tickets** and point the camera at it; typing the reference works too. That shows who booked, the session, the seats and the ticket types, and a button to check everyone in. A booking is checked in once, so a copied or reused ticket comes up as already used.
+
+Browsers only give a page the camera over HTTPS (or on `localhost`). `GET /bookings/{ref}/qr` draws the code, and is public so email apps can load it; it doesn't say whether a booking exists. Emails link to it at `ALLOWED_ORIGINS`, so the picture only loads once that's an address the reader can reach. There's no door-only role: whoever scans can use all of `/admin`.
+
 ### Design decisions
 
 **Seat holds live in Redis, and booking keeps working when Redis is down.** Reaching checkout holds the chosen seats in Redis for 10 minutes, one key per seat, while the user pays (`PUT /events/{id}/hold`; going back releases them with `DELETE`). Seats someone else holds show as taken on the seat map. A user holds one checkout's seats at a time: holding others releases the ones held before, so one account can't make showings look sold out. A `bookings` row is only written once payment succeeds, so every row is a paid booking. If Redis is unreachable, booking skips the hold instead of failing: two users can then both reach checkout and pay for the same seat. Postgres still allows only one of them to keep it (`booking_seats` is unique on `(event_id, seat_id)`), so the second payment's insert fails and that payment is refunded. We accept the occasional refund during a Redis outage over having booking go down with Redis.

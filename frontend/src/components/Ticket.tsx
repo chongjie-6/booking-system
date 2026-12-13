@@ -42,6 +42,7 @@ export function Ticket({
           <>
             <span>Ref</span>
             <b className="ref">{bookingRef}</b>
+            <img className="qr" src={`/bookings/${bookingRef}/qr`} alt="QR code to scan at the door" loading="lazy" />
           </>
         )}
       </div>

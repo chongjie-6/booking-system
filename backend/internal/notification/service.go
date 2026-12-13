@@ -93,10 +93,12 @@ type ticketData struct {
 	FirstName, Ref string
 	ticket
 	Total string
+	QR    string // the URL of the ref's QR code
 }
 
 func newTicketData(firstName, ref string, t ticket) ticketData {
-	return ticketData{firstName, ref, t, fmt.Sprintf("$%d.%02d", t.TotalCents/100, t.TotalCents%100)}
+	total := fmt.Sprintf("$%d.%02d", t.TotalCents/100, t.TotalCents%100)
+	return ticketData{firstName, ref, t, total, os.Getenv("ALLOWED_ORIGINS") + "/bookings/" + ref + "/qr"}
 }
 
 // sendBookingConfirmedEmail emails the user their tickets: film, time, cinema and screen, format, seats, total and

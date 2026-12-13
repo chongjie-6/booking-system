@@ -46,7 +46,7 @@ export default function Done() {
         <>
           <p>
             {booking.name}, your tickets are on their way to {booking.email}.
-            Show reference {booking.ref} at the door.
+            Show the code on your ticket, or reference {booking.ref}, at the door.
           </p>
           <Still path={booking.showtime.movie.backdropPath} />
           <Ticket
@@ -59,7 +59,9 @@ export default function Done() {
         </>
       ) : fetched ? (
         <>
-          <p>Your tickets were emailed to you. Show reference {fetched.ref} at the door.</p>
+          <p>
+            Your tickets were emailed to you. Show the code on your ticket, or reference {fetched.ref}, at the door.
+          </p>
           <Still path={fetched.backdropPath} />
           <Ticket
             showtime={ticketShowtime(fetched)}

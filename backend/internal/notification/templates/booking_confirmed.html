@@ -5,7 +5,8 @@
     <tr>
       <td style="padding:32px;">
         <h1 style="margin:0 0 16px;font-size:20px;">Your tickets for {{.Title}}</h1>
-        <p style="margin:0 0 24px;line-height:1.5;">Hi {{.FirstName}}, your booking is confirmed. Show this reference at the door.</p>
+        <p style="margin:0 0 24px;line-height:1.5;">Hi {{.FirstName}}, your booking is confirmed. Show this code or reference at the door.</p>
+        <img src="{{.QR}}" width="180" height="180" alt="QR code for your booking" style="display:block;margin:0 0 16px;">
         <p style="margin:0 0 24px;font-size:28px;font-weight:bold;letter-spacing:4px;font-family:'Courier New',monospace;">{{.Ref}}</p>
         <table role="presentation" cellpadding="0" cellspacing="0" style="line-height:1.8;">
           <tr><td style="padding-right:24px;color:#71717a;">When</td><td>{{.When}}</td></tr>

@@ -46,7 +46,10 @@ export default function Terms() {
 
       <h2>At the cinema</h2>
       <ul>
-        <li>Show your booking reference at the door. Each booking is let in once.</li>
+        <li>
+          Show the code on your ticket, or your booking reference, at the door.
+          Each booking is let in once.
+        </li>
         <li>
           Bring proof if you booked a reduced-price ticket, such as a student or
           concession card. Without it, you may need to pay the difference.

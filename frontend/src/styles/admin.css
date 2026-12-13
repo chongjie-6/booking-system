@@ -71,3 +71,12 @@
   background: none;
   box-shadow: inset 0 0 0 1px var(--line);
 }
+
+.scanner {
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 2px;
+  background: var(--surface);
+}

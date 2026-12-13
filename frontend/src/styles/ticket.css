@@ -1,7 +1,7 @@
 /* Ticket */
 
 .ticket {
-  --stub: 132px;
+  --stub: 168px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--stub);
   max-width: 520px;
@@ -38,7 +38,7 @@
   }
 
   @media (max-width: 480px) {
-    --stub: 104px;
+    --stub: 132px;
   }
 }
 
@@ -77,6 +77,19 @@
   strong {
     margin-bottom: 12px;
     font: italic 700 3.5rem/1 var(--display);
+  }
+}
+
+.qr {
+  width: 100%;
+  aspect-ratio: 1;
+  margin-top: 8px;
+  image-rendering: pixelated;
+  /* Its white becomes the ticket's paper. */
+  mix-blend-mode: multiply;
+
+  .past & {
+    display: none;
   }
 }
 

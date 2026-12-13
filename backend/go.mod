@@ -13,6 +13,7 @@ require (
 	github.com/resend/resend-go/v4 v4.16.1
 	github.com/twmb/franz-go v1.22.4
 	golang.org/x/crypto v0.61.0
+	rsc.io/qr v0.2.0
 )
 
 require (

@@ -4,6 +4,23 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Admin from "./page";
 
+// Stands in for a phone's camera, which jsdom doesn't have: each frame reads camera.code.
+const camera = vi.hoisted(() => ({ code: undefined as string | undefined, frames: 0, stop: vi.fn(), open: vi.fn() }));
+vi.mock("qr/dom.js", () => ({
+  QRCanvas: class {},
+  rearCamera: camera.open.mockImplementation(async () => ({
+    stop: camera.stop,
+    readFrame: async () => {
+      camera.frames++;
+      return camera.code;
+    },
+  })),
+  frameLoop: (cb: () => void) => {
+    const timer = setInterval(cb, 2);
+    return () => clearInterval(timer);
+  },
+}));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -66,13 +83,57 @@ const asStaff = (found: unknown[] = []) => {
   return fetch;
 };
 
-it("shows who a booking's tickets are for at the door", async () => {
-  asStaff([
-    { bookingID: "b", ref: "AB12CD34", name: "Grace H", title: "Toy Story", startsAt: "2026-06-01T09:00:00Z", timeZone: "Australia/Melbourne", room: "Mildura · Screen 2", seats: ["C4", "C5"], tickets: "1 Adult, 1 Child", checkedInAt: null },
-  ]);
-  fireEvent.change(await screen.findByRole("textbox", { name: "Booking reference" }), { target: { value: "AB12CD34" } });
+const toyStory = {
+  bookingID: "b",
+  ref: "AB12CD34",
+  name: "Grace H",
+  title: "Toy Story",
+  startsAt: "2026-06-01T09:00:00Z",
+  timeZone: "Australia/Melbourne",
+  room: "Mildura · Screen 2",
+  seats: ["C4", "C5"],
+  tickets: "1 Adult, 1 Child",
+  checkedInAt: null as string | null,
+};
+
+it("checks a booking in by its reference, and warns when it's used again", async () => {
+  const booking = { ...toyStory };
+  const fetch = asStaff([booking]);
+  fireEvent.change(await screen.findByRole("textbox", { name: "Booking reference" }), { target: { value: "ab12cd34" } });
   fireEvent.click(screen.getByRole("button", { name: "Find booking" }));
   expect(await screen.findByText(/Seats C4, C5 · 1 Adult, 1 Child/)).toBeTruthy();
+
+  booking.checkedInAt = "2026-06-01T08:50:00Z";
+  fireEvent.click(screen.getByRole("button", { name: "Check in 2 people" }));
+  expect(await screen.findByText(/^Checked in at 6:50\spm/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith("/admin/bookings/b/check-in", expect.objectContaining({ method: "POST" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Find booking" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Already checked in at 6:50\spm/);
+});
+
+it("finds a booking by scanning its QR code", async () => {
+  const fetch = asStaff([toyStory]);
+  camera.code = undefined;
+  fireEvent.click(await screen.findByRole("button", { name: "Scan tickets" }));
+  await vi.waitFor(() => expect(camera.frames).toBeGreaterThan(2));
+  camera.code = "AB12CD34";
+  expect(await screen.findByText(/Grace H/)).toBeTruthy();
+
+  // Still in view for many frames, but looked up once.
+  const before = camera.frames;
+  await vi.waitFor(() => expect(camera.frames).toBeGreaterThan(before + 5));
+  expect(fetch.mock.calls.filter(([path]) => path === "/admin/bookings?ref=AB12CD34")).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Stop scanning" }));
+  expect(camera.stop).toHaveBeenCalled();
+});
+
+it("says what to do when the camera is blocked", async () => {
+  asStaff();
+  camera.open.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+  fireEvent.click(await screen.findByRole("button", { name: "Scan tickets" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Allow the camera/);
 });
 
 it("adds and edits ticket types", async () => {
