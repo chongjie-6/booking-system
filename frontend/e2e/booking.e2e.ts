@@ -132,6 +132,7 @@ test('books seats for an adult and a child, and lets them in once', async ({ per
   const staff = await person()
   await staff.goto('/admin')
   await signIn(staff, 'sam@e2e.test')
+  await staff.getByRole('link', { name: 'Test Cinema' }).click()
 
   await staff.getByRole('button', { name: 'Scan tickets' }).click()
   await expect(staff.getByText(/Ada Tester · The Test Film .* Seats A4, A5 · 1 Adult, 1 Child/)).toBeVisible()

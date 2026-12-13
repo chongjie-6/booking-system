@@ -18,31 +18,57 @@ const seats = [
   { row: "B", number: 2, col: 3, type: "standard", sold: false },
 ];
 
-// Opens the editor on those seats; save() clicks Save and returns what was sent.
+// Opens the editor on Screen 1 with those seats. sent holds what each save sent, by path; save() saves and returns the
+// seats sent.
 async function edit() {
-  let saved: unknown;
-  const fetch = vi.fn(async (_path: string, init?: RequestInit) => {
-    if (init?.method === "PUT") saved = JSON.parse(init.body as string);
+  const sent: Record<string, unknown> = {};
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (init?.method === "PUT") sent[path] = JSON.parse(init.body as string);
     return Response.json({ data: init?.method === "PUT" ? null : seats });
   });
   vi.stubGlobal("fetch", fetch);
   const onSaved = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SeatEditor roomID="r1" onSaved={onSaved} />
+      <SeatEditor room={{ roomID: "r1", name: "Screen 1", capacity: 5 }} onSaved={onSaved} />
     </QueryClientProvider>,
   );
   expect(await screen.findByRole("button", { name: "B, column 2: No seat (a gap or aisle)" })).toBeTruthy();
   const brush = (kind: string) =>
     fireEvent.change(screen.getByRole("combobox", { name: "Clicking a place makes it" }), { target: { value: kind } });
   const save = async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Save seats" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(fetch).toHaveBeenCalledWith("/admin/rooms/r1/seats", expect.objectContaining({ method: "PUT" }));
-    return saved;
+    return sent["/admin/rooms/r1/seats"];
   };
-  return { brush, save };
+  return { brush, save, sent };
 }
+
+it("saves the name and seats together, sending only what changed, and cancels back to the last save", async () => {
+  const { brush, sent } = await edit();
+  const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+  const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" });
+  const cancel = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel changes" });
+  expect(save().disabled).toBe(true);
+  expect(cancel().disabled).toBe(true);
+
+  // A new name alone renames the screen and leaves its seats as they are.
+  fireEvent.change(name, { target: { value: " Screen 9 " } });
+  fireEvent.click(save());
+  expect(await screen.findByText("Changes saved.")).toBeTruthy();
+  expect(sent).toEqual({ "/admin/rooms/r1": { name: "Screen 9" } });
+  expect(cancel().disabled).toBe(true);
+
+  // Cancelling puts back the last save: the new name, and the seats as they were.
+  brush("none");
+  fireEvent.click(screen.getByRole("button", { name: "A2: Standard seat" }));
+  fireEvent.change(name, { target: { value: "Screen 10" } });
+  expect(screen.queryByText("Changes saved.")).toBeNull();
+  fireEvent.click(cancel());
+  expect(name.value).toBe("Screen 9");
+  expect(screen.getByRole("button", { name: "A2: Standard seat" })).toBeTruthy();
+  expect(save().disabled).toBe(true);
+});
 
 it("edits a screen's seats: types, gaps, size, and numbers counted from the left", async () => {
   const { brush, save } = await edit();

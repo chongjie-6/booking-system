@@ -131,7 +131,6 @@ export type AdminMovie = Pick<Movie, 'movieID' | 'title' | 'genre' | 'runtimeMin
   tmdbID: number | null
   showings: AdminShowing[]
 }
-export type Room = { roomID: string; name: string; capacity: number; timeZone: string }
 
 // Shapes returned by GET /admin/cinemas, for setting up cinemas. Times are "HH:MM" on the cinema's clock; weekday 0 is
 // Sunday; closes at or before opens means after midnight. An exception with no opens and closes is closed all day.

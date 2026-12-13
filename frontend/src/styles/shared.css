@@ -67,9 +67,14 @@ a.back {
   background: none;
   font-weight: 700;
 
-  &:hover {
+  &:hover:not(:disabled) {
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  &:disabled {
+    border-color: var(--surface);
+    color: var(--muted);
   }
 
   &:is(a) {
@@ -80,6 +85,18 @@ a.back {
     &:hover {
       color: var(--accent);
     }
+  }
+}
+
+/* A button that deletes something, in red so it isn't mistaken for one that saves. */
+.secondary.danger:not(:disabled) {
+  border-color: var(--error);
+  color: var(--error);
+
+  &:hover {
+    border-color: var(--error);
+    color: var(--error);
+    background: color-mix(in srgb, var(--error) 12%, transparent);
   }
 }
 

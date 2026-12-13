@@ -65,7 +65,7 @@ export default function App() {
             }
           />
           <Route path="/account" element={<Account />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/:cinemaID?/:area?" element={<Admin />} />
           <Route path="/bookings/:ref" element={<Done />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { Drawer } from "@/components/Drawer";
 import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
 import { useDelete, useForm } from "@/hooks/form";
@@ -25,36 +26,64 @@ const KINDS = {
   none: "No seat (a gap or aisle)",
 };
 type Kind = keyof typeof KINDS;
+// Every time zone, grouped by region, e.g. Australia, as there are hundreds.
+const ZONES = Intl.supportedValuesOf("timeZone");
+const REGIONS = [...new Set(ZONES.map((z) => z.split("/")[0]))];
 
-// Staff set up cinemas here: where each is, its clock and surcharge, its hours, and its screens and their seats.
-export function Venues({ cinemas, onSaved }: { cinemas: AdminCinema[]; onSaved: () => void }) {
+// A cinema's screens, each with its seats to edit, and a form to add another. The whole width, for the seat map.
+function Screens({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => void }) {
+  const [adding, setAdding] = useState(false);
+
   return (
-    <>
-      <datalist id="time-zones">
-        {Intl.supportedValuesOf("timeZone").map((z) => (
-          <option key={z} value={z} />
-        ))}
-      </datalist>
-      {cinemas.map((c) => (
-        <CinemaItem key={c.cinemaID} cinema={c} onSaved={onSaved} />
-      ))}
-      <h3>Add a cinema</h3>
-      <CinemaForm onSaved={onSaved} />
-    </>
+    <section className="admin-row">
+      <div className="admin-top">
+        <h2>Screens</h2>
+        <button className="secondary" onClick={() => setAdding(true)}>
+          Add a screen
+        </button>
+      </div>
+      <Drawer className="modal" open={adding} onClose={() => setAdding(false)}>
+        <h2>Add a screen</h2>
+        <RoomForm cinemaID={cinema.cinemaID} onSaved={onSaved} />
+      </Drawer>
+      {cinema.rooms.length ? (
+        <ul className="showings">
+          {cinema.rooms.map((r) => (
+            <RoomItem key={r.roomID} room={r} onSaved={onSaved} />
+          ))}
+        </ul>
+      ) : (
+        <p className="none">No screens yet. Add one to start scheduling showings here.</p>
+      )}
+    </section>
   );
 }
 
-function CinemaItem({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => void }) {
+// Staff set up a cinema here: where it is, its clock and surcharge, its hours, and its screens and their seats.
+export function CinemaSetup({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => void }) {
   const remove = useDelete(`/admin/cinemas/${cinema.cinemaID}`, `Delete ${cinema.name}?`, onSaved);
-  const n = cinema.rooms.length;
 
   return (
-    <details className="admin-film">
-      <summary>
-        <strong>{cinema.name}</strong> {cinema.state} · {n} screen{n === 1 ? "" : "s"}
-        {!cinema.hours.length && " · no opening hours yet"}
-      </summary>
-      <div className="admin-film-body">
+    <div className="admin-grid">
+      <div className="admin-stack">
+        <section>
+          <h2>Opening hours</h2>
+          <HoursForm cinema={cinema} onSaved={onSaved} />
+        </section>
+        <section>
+          <h2>Holidays and special hours</h2>
+          {cinema.exceptions.length > 0 && (
+            <ul className="showings">
+              {cinema.exceptions.map((x) => (
+                <ExceptionItem key={x.day} cinemaID={cinema.cinemaID} exception={x} onSaved={onSaved} />
+              ))}
+            </ul>
+          )}
+          <ExceptionForm cinemaID={cinema.cinemaID} onSaved={onSaved} />
+        </section>
+      </div>
+      <section>
+        <h2>Cinema details</h2>
         <CinemaForm cinema={cinema} onSaved={onSaved} />
         <div className="row-actions">
           <button className="link" onClick={remove.run} disabled={remove.busy}>
@@ -62,33 +91,15 @@ function CinemaItem({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => v
           </button>
           <Status error={remove.error} notice="" />
         </div>
-        <h3>Opening hours</h3>
-        <HoursForm cinema={cinema} onSaved={onSaved} />
-        <h3>Holidays and special hours</h3>
-        {cinema.exceptions.length > 0 && (
-          <ul className="showings">
-            {cinema.exceptions.map((x) => (
-              <ExceptionItem key={x.day} cinemaID={cinema.cinemaID} exception={x} onSaved={onSaved} />
-            ))}
-          </ul>
-        )}
-        <ExceptionForm cinemaID={cinema.cinemaID} onSaved={onSaved} />
-        <h3>Screens</h3>
-        {n > 0 && (
-          <ul className="showings">
-            {cinema.rooms.map((r) => (
-              <RoomItem key={r.roomID} room={r} onSaved={onSaved} />
-            ))}
-          </ul>
-        )}
-        <RoomForm cinemaID={cinema.cinemaID} onSaved={onSaved} />
-      </div>
-    </details>
+      </section>
+      <Screens cinema={cinema} onSaved={onSaved} />
+    </div>
   );
 }
 
-function CinemaForm({ cinema, onSaved }: { cinema?: AdminCinema; onSaved: () => void }) {
+export function CinemaForm({ cinema, onSaved }: { cinema?: AdminCinema; onSaved: () => void }) {
   const { busy, error, notice, run } = useForm({});
+  const zone = cinema?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
     <form
@@ -105,7 +116,7 @@ function CinemaForm({ cinema, onSaved }: { cinema?: AdminCinema; onSaved: () => 
             country: f.country.trim().toUpperCase(),
             lat: Number(f.lat),
             lng: Number(f.lng),
-            timeZone: f.timeZone.trim(),
+            timeZone: f.timeZone,
             surchargeCents: Math.round(Number(f.surcharge) * 100),
           };
           if (cinema) await api.put(`/admin/cinemas/${cinema.cinemaID}`, body);
@@ -114,19 +125,26 @@ function CinemaForm({ cinema, onSaved }: { cinema?: AdminCinema; onSaved: () => 
             form.reset();
           }
           onSaved();
-          return cinema ? "Cinema saved." : `${body.name} added. Open it to give it opening hours and screens.`;
+          return cinema ? "Cinema saved." : `${body.name} added. Choose it to give it opening hours and screens.`;
         });
       }}
     >
       <div className="pair">
         <Field label="Name" name="name" required pattern=".*\S.*" maxLength={100} defaultValue={cinema?.name} />
-        <Field
-          label="Time zone, e.g. Australia/Perth"
-          name="timeZone"
-          list="time-zones"
-          required
-          defaultValue={cinema?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
-        />
+        <label className="float">
+          <span>Time zone</span>
+          <select name="timeZone" required defaultValue={zone}>
+            {/* A saved zone this browser doesn't list, e.g. an old name for one, stays choosable. */}
+            {!ZONES.includes(zone) && <option>{zone}</option>}
+            {REGIONS.map((r) => (
+              <optgroup key={r} label={r}>
+                {ZONES.filter((z) => z.split("/")[0] === r).map((z) => (
+                  <option key={z}>{z}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
       </div>
       <Field label="Street address" name="address" required pattern=".*\S.*" maxLength={200} defaultValue={cinema?.address} />
       <div className="pair">
@@ -166,7 +184,7 @@ function HoursForm({ cinema, onSaved }: { cinema: AdminCinema; onSaved: () => vo
 
   return (
     <form
-      className="fields"
+      className="fields hours"
       onSubmit={(e) =>
         run(e, async (f) => {
           const hours = WEEKDAYS.flatMap((_, d) =>
@@ -301,10 +319,9 @@ function RoomItem({ room, onSaved }: { room: CinemaRoom; onSaved: () => void }) 
         </summary>
         {open && (
           <div className="admin-film-body">
-            <RoomName room={room} onSaved={onSaved} />
-            <SeatEditor roomID={room.roomID} onSaved={onSaved} />
+            <SeatEditor room={room} onSaved={onSaved} />
             <div className="row-actions">
-              <button className="link" onClick={remove.run} disabled={remove.busy}>
+              <button className="secondary danger" onClick={remove.run} disabled={remove.busy}>
                 Delete screen
               </button>
               <Status error={remove.error} notice="" />
@@ -313,29 +330,6 @@ function RoomItem({ room, onSaved }: { room: CinemaRoom; onSaved: () => void }) 
         )}
       </details>
     </li>
-  );
-}
-
-function RoomName({ room, onSaved }: { room: CinemaRoom; onSaved: () => void }) {
-  const { busy, error, notice, run } = useForm({});
-
-  return (
-    <form
-      className="fields"
-      onSubmit={(e) =>
-        run(e, async (f) => {
-          await api.put(`/admin/rooms/${room.roomID}`, { name: f.name.trim() });
-          onSaved();
-          return "Name saved.";
-        })
-      }
-    >
-      <Field label="Name" name="name" required pattern=".*\S.*" maxLength={50} defaultValue={room.name} />
-      <Status error={error} notice={notice} />
-      <button className="secondary" disabled={busy}>
-        {busy ? "Saving…" : "Save name"}
-      </button>
-    </form>
   );
 }
 
@@ -357,23 +351,23 @@ function RoomForm({ cinemaID, onSaved }: { cinemaID: string; onSaved: () => void
       }}
     >
       <div className="pair">
-        <Field label="New screen, e.g. Screen 1" name="name" required pattern=".*\S.*" maxLength={50} />
+        <Field label="Name, e.g. Screen 1" name="name" required pattern=".*\S.*" maxLength={50} />
         <Field label="Rows" name="rows" type="number" required min={1} max={26} defaultValue={8} />
         <Field label="Seats per row" name="seatsPerRow" type="number" required min={1} max={40} defaultValue={14} />
       </div>
       <Status error={error} notice={notice} />
-      <button className="secondary" disabled={busy}>
+      <button className="primary" disabled={busy}>
         {busy ? "Adding…" : "Add screen"}
       </button>
     </form>
   );
 }
 
-// Loads a screen's seats to edit, afresh each time it's opened.
-export function SeatEditor({ roomID, onSaved }: { roomID: string; onSaved: () => void }) {
+// Loads a screen's seats to edit, with its name, afresh each time it's opened.
+export function SeatEditor({ room, onSaved }: { room: CinemaRoom; onSaved: () => void }) {
   const { isPending, data: seats, refetch } = useQuery({
-    queryKey: [`/admin/rooms/${roomID}/seats`],
-    queryFn: () => api.get<RoomSeat[]>(`/admin/rooms/${roomID}/seats`),
+    queryKey: [`/admin/rooms/${room.roomID}/seats`],
+    queryFn: () => api.get<RoomSeat[]>(`/admin/rooms/${room.roomID}/seats`),
     gcTime: 0,
   });
 
@@ -392,25 +386,32 @@ export function SeatEditor({ roomID, onSaved }: { roomID: string; onSaved: () =>
         </button>
       </p>
     );
-  return <SeatForm roomID={roomID} seats={seats} onSaved={onSaved} />;
+  return <SeatForm room={room} seats={seats} onSaved={onSaved} />;
 }
 
-// A screen's seats as a grid of places to click; each click makes the place the chosen kind. Rows and places per row
-// grow or shrink the grid, and saving sends the seats inside it, which the server numbers.
-function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[]; onSaved: () => void }) {
-  const [size, setSize] = useState({
+// The grid the seats fill: its size, and each place's kind by row and column, e.g. "A-1". A place with no entry is a
+// standard seat, so growing the grid adds seats, and shrinking it then growing it back brings back what was there.
+function layout(seats: RoomSeat[]) {
+  const size = {
     rows: Math.max(0, ...seats.map((s) => ROWS.indexOf(s.row) + 1)),
     cols: Math.max(0, ...seats.map((s) => s.col)),
-  });
-  // Each place's kind, by row and column, e.g. "A-1". A place with no entry is a standard seat, so growing the grid adds
-  // seats, and shrinking it then growing it back brings back what was there.
-  const [kinds, setKinds] = useState(() => {
-    // Places in the grid without a seat are gaps.
-    const saved = new Map<string, Kind>();
-    for (const row of ROWS.slice(0, size.rows)) for (let n = 1; n <= size.cols; n++) saved.set(`${row}-${n}`, "none");
-    for (const s of seats) saved.set(`${s.row}-${s.col}`, s.type);
-    return saved;
-  });
+  };
+  const kinds = new Map<string, Kind>();
+  // Places in the grid without a seat are gaps.
+  for (const row of ROWS.slice(0, size.rows)) for (let n = 1; n <= size.cols; n++) kinds.set(`${row}-${n}`, "none");
+  for (const s of seats) kinds.set(`${s.row}-${s.col}`, s.type);
+  return { size, kinds };
+}
+
+// A screen's name, and its seats as a grid of places to click; each click makes the place the chosen kind. Rows and
+// places per row grow or shrink the grid. Saving sends what changed, the seats for the server to number; cancelling
+// goes back to what was last saved.
+function SeatForm({ room, seats, onSaved }: { room: CinemaRoom; seats: RoomSeat[]; onSaved: () => void }) {
+  // Every edit makes a new draft, so it's changed until it's saved or cancelled.
+  const [saved, setSaved] = useState(() => ({ name: room.name, ...layout(seats) }));
+  const [draft, setDraft] = useState(saved);
+  const { size, kinds } = draft;
+  const changed = draft !== saved;
   // By number, which a sold seat keeps when an aisle moves it along.
   const sold = new Set(seats.filter((s) => s.sold).map((s) => `${s.row}${s.number}`));
   const [brush, setBrush] = useState<Kind>("premium");
@@ -422,7 +423,9 @@ function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[
   const numbers = new Map(rows.flatMap((row) => places(row).filter((p) => kindAt(p) !== "none").map((p, i) => [p, i + 1] as const)));
   const clamp = (value: string, max: number) => Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1));
 
-  const paint = (...places: string[]) => setKinds(new Map([...kinds, ...places.map((p) => [p, brush] as const)]));
+  const resize = (change: Partial<typeof size>) => setDraft({ ...draft, size: { ...size, ...change } });
+  const paint = (...places: string[]) =>
+    setDraft({ ...draft, kinds: new Map([...kinds, ...places.map((p) => [p, brush] as const)]) });
   // A seat type changes a whole row or column's seats and keeps its aisles, unless it's all aisle, which it fills.
   function paintLine(line: string[]) {
     const seated = line.filter((p) => kindAt(p) !== "none");
@@ -434,26 +437,46 @@ function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[
       className="fields"
       onSubmit={(e) =>
         run(e, async () => {
+          const next = { ...draft, name: draft.name.trim() };
+          // The name and the seats are saved separately, so a name that saves stays saved if the seats then fail.
+          if (next.name !== saved.name) {
+            await api.put(`/admin/rooms/${room.roomID}`, { name: next.name });
+            setSaved({ ...saved, name: next.name });
+          }
+          const seatsChanged = next.size !== saved.size || next.kinds !== saved.kinds;
           const seats = rows.flatMap((row) =>
             places(row).flatMap((p, i) => {
               const kind = kindAt(p);
               return kind === "none" ? [] : [{ row, col: i + 1, type: kind }];
             }),
           );
-          await api.put(`/admin/rooms/${roomID}/seats`, { seats });
+          if (seatsChanged) await api.put(`/admin/rooms/${room.roomID}/seats`, { seats });
+          setSaved(next);
+          setDraft(next);
           onSaved();
-          return `Seats saved: ${seats.length} in all. Price changes apply to bookings from now on.`;
+          return seatsChanged
+            ? `Changes saved: ${seats.length} seats in all. Price changes apply to bookings from now on.`
+            : "Changes saved.";
         })
       }
     >
+      <Field
+        label="Name"
+        name="name"
+        required
+        pattern=".*\S.*"
+        maxLength={50}
+        value={draft.name}
+        onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+      />
       <div className="pair">
         <label className="plain">
           <span>Rows</span>
-          <input type="number" min={1} max={26} value={size.rows} onChange={(e) => setSize({ ...size, rows: clamp(e.target.value, 26) })} />
+          <input type="number" min={1} max={26} value={size.rows} onChange={(e) => resize({ rows: clamp(e.target.value, 26) })} />
         </label>
         <label className="plain">
           <span>Places per row</span>
-          <input type="number" min={1} max={40} value={size.cols} onChange={(e) => setSize({ ...size, cols: clamp(e.target.value, 40) })} />
+          <input type="number" min={1} max={40} value={size.cols} onChange={(e) => resize({ cols: clamp(e.target.value, 40) })} />
         </label>
         <label className="plain">
           <span>Clicking a place makes it</span>
@@ -520,10 +543,16 @@ function SeatForm({ roomID, seats, onSaved }: { roomID: string; seats: RoomSeat[
           ))}
         </div>
       </div>
-      <Status error={error} notice={notice} />
-      <button className="primary" disabled={busy}>
-        {busy ? "Saving…" : "Save seats"}
-      </button>
+      {/* What was saved stops showing once there are new changes. */}
+      <Status error={error} notice={changed ? "" : notice} />
+      <div className="row-actions">
+        <button className="primary" disabled={!changed || busy}>
+          {busy ? "Saving…" : "Save changes"}
+        </button>
+        <button type="button" className="secondary" disabled={!changed || busy} onClick={() => setDraft(saved)}>
+          Cancel changes
+        </button>
+      </div>
     </form>
   );
 }

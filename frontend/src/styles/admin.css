@@ -13,6 +13,129 @@
     margin: 12px 0 0;
     font-size: 1rem;
   }
+
+  .rule {
+    max-width: 72ch;
+  }
+}
+
+/* A heading with its one action beside it, top right, below it on a phone. */
+.admin-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+
+/* The add cinema form fills its modal; the modal's padding sits around it. */
+.admin .drawer.modal {
+  h2 {
+    margin-bottom: 24px;
+  }
+
+  .fields {
+    max-width: none;
+    padding-bottom: 24px;
+  }
+}
+
+/* Every cinema, grouped by state, as an index of names to choose from. */
+.cinema-index {
+  display: grid;
+  margin: 0;
+
+  > div {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: 16px;
+    padding: 20px 0;
+    border-top: 1px solid var(--surface);
+  }
+
+  dt {
+    padding-top: 0.5em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 40px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+  }
+
+  a {
+    color: var(--paper);
+    font: italic 700 clamp(1.5rem, 3.2vw, 2.125rem) / 1.15 var(--display);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--accent);
+    }
+  }
+
+  small {
+    color: var(--accent);
+    font-size: 0.8125rem;
+  }
+}
+
+/* A cinema's admin: back to every cinema, its name, where it is, and its parts. */
+.admin-head {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+
+  .back,
+  .meta {
+    margin: 0;
+  }
+}
+
+.admin-nav {
+  display: flex;
+  /* Narrow enough on a phone that the next part shows cut off, so the strip looks like it scrolls. */
+  gap: clamp(20px, 3vw, 32px);
+  justify-self: stretch;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  a {
+    padding: 14px 0 12px;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--paper);
+    }
+
+    &[aria-current='page'] {
+      border-color: var(--accent);
+      color: var(--paper);
+    }
+
+    /* The strip scrolls, which would clip a ring drawn outside it. */
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
 }
 
 .admin-film {
@@ -27,13 +150,83 @@
     strong {
       color: var(--paper);
     }
+
+    > span:not(.rating) {
+      margin-left: 16px;
+    }
+
+    /* Films with showings here stand out from the rest of the catalogue. */
+    .count {
+      color: var(--paper);
+    }
   }
+}
+
+.admin-add > summary {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .admin-film-body {
   display: grid;
   gap: 16px;
   margin-top: 16px;
+}
+
+/* Side by side where there's room: a film's showings and details, a cinema's hours and screens, the prices. */
+.admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 56px 64px;
+  align-items: start;
+}
+
+.admin-row {
+  grid-column: 1 / -1;
+}
+
+/* The seat editor's map takes the full width, so a wide screen doesn't scroll; its controls stay form-width. */
+.admin .fields:has(> .auditorium) {
+  max-width: none;
+
+  > :not(.auditorium) {
+    max-width: 420px;
+  }
+}
+
+.admin-stack {
+  display: grid;
+  gap: 56px;
+}
+
+/* A week of opening hours, a day to a row, like a timetable: the times are labelled once, above the first day. */
+.hours {
+  max-width: none;
+
+  .pair {
+    grid-template-columns: 10.5em 1fr 1fr;
+    align-items: end;
+  }
+
+  .pair + .pair .plain span {
+    display: none;
+  }
+
+  .check {
+    min-height: 48px;
+  }
+
+  /* On a phone the day goes above its times, which need the width. */
+  @media (max-width: 560px) {
+    .pair {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .check {
+      grid-column: 1 / -1;
+      min-height: 0;
+    }
+  }
 }
 
 .showings {

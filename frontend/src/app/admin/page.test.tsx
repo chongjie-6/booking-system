@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router";
 import Admin from "./page";
 
 // Stands in for a phone's camera, which jsdom doesn't have: each frame reads camera.code.
@@ -21,6 +22,15 @@ vi.mock("qr/dom.js", () => ({
   },
 }));
 
+// jsdom has no dialog methods.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+  this.dispatchEvent(new Event("close"));
+};
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -28,10 +38,15 @@ afterEach(() => {
 
 const staffOnly = "This page is for cinema staff.";
 
-const open = () =>
+// Opens the page at Mildura's admin unless told otherwise.
+const open = (path = "/admin/k") =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Admin />
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/admin/:cinemaID?/:area?" element={<Admin />} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 
@@ -64,11 +79,24 @@ it("offers to try again when the server is down, then shows the page once it's b
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
-// Signed in as staff, with nothing on and two ticket types. Returns the fetch, to check what was sent.
-const asStaff = (found: unknown[] = []) => {
+const cinema = (cinemaID: string, name: string, roomID: string, room: string) => ({
+  cinemaID,
+  name,
+  state: "VIC",
+  timeZone: "Australia/Melbourne",
+  hours: [],
+  exceptions: [],
+  rooms: [{ roomID, name: room, capacity: 100 }],
+});
+
+// Signed in as staff, with two cinemas, nothing on and two ticket types. Returns the fetch, to check what was sent.
+const asStaff = (found: unknown[] = [], movies: unknown[] = [], at?: string) => {
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === "/user") return Response.json({ data: { userID: "u", userRole: "admin", firstName: "Ada", lastName: "L", email: "ada@example.com" } });
     if (init?.method && init.method !== "GET") return Response.json({ data: null });
+    if (path === "/admin/movies") return Response.json({ data: movies });
+    if (path === "/admin/cinemas")
+      return Response.json({ data: [cinema("k", "Mildura", "r1", "Screen 1"), cinema("b", "Bendigo", "r2", "Screen 2")] });
     if (path === "/ticket-types")
       return Response.json({
         data: [
@@ -79,9 +107,56 @@ const asStaff = (found: unknown[] = []) => {
     return Response.json({ data: path.startsWith("/admin/bookings") ? found : [] });
   });
   vi.stubGlobal("fetch", fetch);
-  open();
+  open(at);
   return fetch;
 };
+
+it("asks for a cinema first, then shows only its showings and screens", async () => {
+  const showing = (eventID: string, roomID: string, room: string) => ({
+    eventID,
+    startsAt: "2026-06-01T09:00:00Z",
+    formatID: "f",
+    format: "Standard",
+    roomID,
+    room,
+    timeZone: "Australia/Melbourne",
+    booked: 0,
+  });
+  const film = {
+    movieID: "m",
+    title: "Toy Story",
+    rating: "G",
+    featured: false,
+    showings: [showing("e1", "r1", "Mildura · Screen 1"), showing("e2", "r2", "Bendigo · Screen 2")],
+  };
+  asStaff([], [film], "/admin");
+  expect(await screen.findByRole("heading", { name: "Choose a cinema" })).toBeTruthy();
+  // Neither cinema has opening hours yet, so neither can have showings.
+  expect(screen.getAllByText("No opening hours yet")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "Add cinema" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add a cinema" }));
+  expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Add cinema" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Check in" })).toBeNull();
+
+  // A cinema opens on checking in, for the door.
+  fireEvent.click(screen.getByRole("link", { name: "Mildura" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Mildura" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Check in" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Check in" }).getAttribute("aria-current")).toBe("page");
+
+  fireEvent.click(screen.getByRole("link", { name: "Films and showings" }));
+  const films = within((await screen.findByRole("heading", { name: "Films" })).closest("section")!);
+  fireEvent.click(films.getByText("1 upcoming showing here").closest("summary")!);
+  expect(await films.findByText(/Screen 1 · Standard/)).toBeTruthy();
+  expect(films.queryByText(/Screen 2/)).toBeNull();
+  const screens = films.getByRole("combobox", { name: "Screen" });
+  expect(within(screens).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a screen", "Screen 1 (100 seats)"]);
+
+  fireEvent.click(screen.getByRole("link", { name: "All cinemas" }));
+  expect(await screen.findByRole("heading", { name: "Choose a cinema" })).toBeTruthy();
+});
 
 const toyStory = {
   bookingID: "b",
@@ -138,8 +213,23 @@ it("says what to do when the camera is blocked", async () => {
   expect((await screen.findByRole("alert")).textContent).toMatch(/Allow the camera/);
 });
 
+it("pages through films 10 at a time", async () => {
+  const films = Array.from({ length: 11 }, (_, i) => ({ movieID: `m${i}`, title: `Film ${i + 1}`, rating: "M", featured: false, showings: [] }));
+  asStaff([], films, "/admin/k/films");
+  const section = within((await screen.findByRole("heading", { name: "Films" })).closest("section")!);
+  expect(section.getByText("Film 10")).toBeTruthy();
+  expect(section.queryByText("Film 11")).toBeNull();
+  expect(section.getByRole<HTMLButtonElement>("button", { name: "Previous" }).disabled).toBe(true);
+
+  fireEvent.click(section.getByRole("button", { name: "Next" }));
+  expect(section.getByText("Film 11")).toBeTruthy();
+  expect(section.queryByText("Film 1")).toBeNull();
+  expect(section.getByText("Page 2 of 2")).toBeTruthy();
+  expect(section.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled).toBe(true);
+});
+
 it("adds and edits ticket types", async () => {
-  const fetch = asStaff();
+  const fetch = asStaff([], [], "/admin/k/prices");
   const section = within((await screen.findByRole("heading", { name: "Ticket types" })).closest("section")!);
   expect(section.getByText("Adult · full price")).toBeTruthy();
   expect(section.getByText("Child (under 15) · $5.00 off · not for 18+ films")).toBeTruthy();

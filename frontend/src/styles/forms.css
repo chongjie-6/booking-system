@@ -47,6 +47,14 @@
   }
 }
 
+/* The browser's own arrow sits hard against the border and pushes the text in, so selects draw their own. It's a file
+   because the page's Content-Security-Policy refuses data: images. */
+.fields select {
+  appearance: none;
+  padding-right: 44px;
+  background: var(--surface) url('/chevron-down.svg') no-repeat right 14px center / 18px;
+}
+
 /* A label above its control, for selects, textareas and date pickers, which can't hold a floating label. */
 .plain {
   display: grid;
@@ -99,12 +107,18 @@
       font-size 0.15s;
   }
 
-  input {
+  input,
+  select {
     min-width: 0;
     padding: 24px 14px 8px;
   }
 
-  &:has(input:focus, input:not(:placeholder-shown), input:autofill) span {
+  select {
+    padding-right: 44px;
+  }
+
+  /* A select always shows a choice, so its label always sits above it. */
+  &:has(input:focus, input:not(:placeholder-shown), input:autofill, select) span {
     top: 8px;
     translate: 0;
     font-size: 0.75rem;

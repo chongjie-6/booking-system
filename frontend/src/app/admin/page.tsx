@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, NavLink, useParams } from "react-router";
 import { api } from "@/lib/api";
 import { Auth } from "@/components/auth/Auth";
+import { Drawer } from "@/components/Drawer";
 import { Field } from "@/components/Field";
 import { Status } from "@/components/Status";
 import { useDelete, useForm } from "@/hooks/form";
 import { useScanner } from "@/hooks/scanner";
 import { useUser } from "@/hooks/user";
-import { Venues } from "@/app/admin/venues";
+import { CinemaForm, CinemaSetup } from "@/app/admin/venues";
 import {
   formatDay,
   formatTime,
@@ -19,63 +21,75 @@ import {
   type AdminShowing,
   type DoorBooking,
   type Format,
-  type Room,
   type StaffMember,
   type Surcharge,
   type TicketType,
 } from "@/lib/data";
 import { useTitle } from "@/hooks/title";
 
-// Staff check bookings in at the door; manage films, showings, formats, seat surcharges and ticket types; set up
-// cinemas, their hours, screens and seats; and choose who else is staff.
+// Staff choose a cinema (or add one), then check bookings in at the door; manage films, the cinema's showings, formats,
+// seat surcharges and ticket types; set up the cinema's hours, screens and seats; and choose who else is staff.
 export default function Admin() {
   const { user, isSignedOut, isLoading, isError, refetch } = useUser();
   useTitle("Admin");
-  const isAdmin = user?.userRole === "admin";
+  // Anything but the admin itself, which brings its own heading.
+  const state = isLoading ? (
+    <p className="none" role="status">
+      Loading…
+    </p>
+  ) : isError ? (
+    <p className="error" role="alert">
+      Couldn't reach the server.{" "}
+      <button className="link" onClick={() => refetch()}>
+        Try again
+      </button>
+    </p>
+  ) : isSignedOut ? (
+    <Auth />
+  ) : (
+    user?.userRole !== "admin" && <p className="none">This page is for cinema staff.</p>
+  );
 
   return (
     <main className="admin">
-      <h1 tabIndex={-1}>Admin</h1>
-      {isLoading ? (
-        <p className="none" role="status">
-          Loading…
-        </p>
-      ) : isError ? (
-        <p className="error" role="alert">
-          Couldn't reach the server.{" "}
-          <button className="link" onClick={() => refetch()}>
-            Try again
-          </button>
-        </p>
-      ) : isSignedOut ? (
-        <Auth />
-      ) : isAdmin ? (
-        <Manage />
+      {state ? (
+        <>
+          <h1 tabIndex={-1}>Admin</h1>
+          {state}
+        </>
       ) : (
-        <p className="none">This page is for cinema staff.</p>
+        <Manage />
       )}
     </main>
   );
 }
 
+// The parts of a cinema's admin, each at /admin/{cinemaID}/{path}. Door staff land on checking in.
+const AREAS = [
+  { path: "", name: "Check in" },
+  { path: "films", name: "Films and showings" },
+  { path: "prices", name: "Prices" },
+  { path: "cinema", name: "Hours and screens" },
+  { path: "staff", name: "Staff" },
+];
+
 function Manage() {
   const me = useUser().user!.userID;
   const client = useQueryClient();
+  const { cinemaID, area = "" } = useParams();
   // Keyed by user, like the bookings, so one admin's view never shows for another signing in on this tab.
   const { isPending, data, refetch } = useQuery({
     queryKey: ["admin", me],
     queryFn: () =>
       Promise.all([
         api.get<AdminMovie[]>("/admin/movies"),
-        api.get<Room[]>("/admin/rooms"),
         api.get<Format[]>("/admin/formats"),
         api.get<Surcharge[]>("/admin/surcharges"),
         api.get<TicketType[]>("/ticket-types"),
         api.get<AdminCinema[]>("/admin/cinemas"),
         api.get<StaffMember[]>("/admin/staff"),
-      ]).then(([movies, rooms, formats, surcharges, ticketTypes, cinemas, staff]) => ({
+      ]).then(([movies, formats, surcharges, ticketTypes, cinemas, staff]) => ({
         movies,
-        rooms,
         formats,
         surcharges,
         ticketTypes,
@@ -93,148 +107,298 @@ function Manage() {
 
   if (isPending)
     return (
-      <p className="none" role="status">
-        Loading…
-      </p>
+      <>
+        <h1 tabIndex={-1}>Admin</h1>
+        <p className="none" role="status">
+          Loading…
+        </p>
+      </>
     );
   if (!data)
     return (
-      <p className="error" role="alert">
-        Couldn't load the admin data.{" "}
-        <button className="link" onClick={() => refetch()}>
-          Try again
-        </button>
-      </p>
+      <>
+        <h1 tabIndex={-1}>Admin</h1>
+        <p className="error" role="alert">
+          Couldn't load the admin data.{" "}
+          <button className="link" onClick={() => refetch()}>
+            Try again
+          </button>
+        </p>
+      </>
     );
+
+  // Also the picker when the cinema in the address is gone, e.g. just deleted.
+  const cinema = data.cinemas.find((c) => c.cinemaID === cinemaID);
+  if (!cinema) return <Cinemas cinemas={data.cinemas} onSaved={saved} />;
+
+  const base = `/admin/${cinema.cinemaID}`;
+  if (!AREAS.some((a) => a.path === area)) return <Navigate to={base} replace />;
+  const todo = missing(cinema);
+
+  // Keyed so another cinema's view starts afresh, not with this one's open films and half-filled forms.
+  return (
+    <Fragment key={cinema.cinemaID}>
+      <header className="admin-head">
+        <Link className="back" to="/admin">
+          All cinemas
+        </Link>
+        <h1 tabIndex={-1}>{cinema.name}</h1>
+        <p className="meta">
+          <span>
+            {cinema.address}, {cinema.city} {cinema.state}
+          </span>
+          <span>
+            {cinema.rooms.length} screen{cinema.rooms.length === 1 ? "" : "s"}
+          </span>
+          {todo && (
+            <Link className="hint" to={`${base}/cinema`}>
+              No {todo} yet
+            </Link>
+          )}
+        </p>
+        <nav className="admin-nav" aria-label={`${cinema.name} admin`}>
+          {AREAS.map((a) => (
+            <NavLink key={a.path} to={a.path ? `${base}/${a.path}` : base} end>
+              {a.name}
+            </NavLink>
+          ))}
+        </nav>
+      </header>
+      {area === "" && (
+        <section>
+          <h2>Check in</h2>
+          <CheckIn />
+        </section>
+      )}
+      {area === "films" && <Films movies={data.movies} cinema={cinema} formats={data.formats} onSaved={saved} />}
+      {area === "prices" && (
+        <>
+          <p className="rule">
+            A seat costs its showing's format price plus its seat type's surcharge, less its ticket type's discount. Every
+            cinema charges these, plus its own surcharge. Bookings keep what they paid.
+          </p>
+          <div className="admin-grid">
+            <div className="admin-stack">
+              <section>
+                <h2>Formats</h2>
+                <ul className="showings">
+                  {data.formats.map((f) => (
+                    <FormatItem key={f.formatID} format={f} onSaved={saved} />
+                  ))}
+                </ul>
+                <h3>Add a format</h3>
+                <FormatForm onSaved={saved} />
+              </section>
+              <section>
+                <h2>Seat surcharges</h2>
+                <SurchargeForm surcharges={data.surcharges} onSaved={saved} />
+              </section>
+            </div>
+            <section>
+              <h2>Ticket types</h2>
+              <p className="rule">
+                Customers pick one for each seat. Seats start on the one with the smallest discount.
+              </p>
+              <ul className="showings">
+                {data.ticketTypes.map((t) => (
+                  <TicketTypeItem key={t.ticketTypeID} type={t} onSaved={saved} />
+                ))}
+              </ul>
+              <h3>Add a ticket type</h3>
+              <TicketTypeForm onSaved={saved} />
+            </section>
+          </div>
+        </>
+      )}
+      {area === "cinema" && <CinemaSetup cinema={cinema} onSaved={saved} />}
+      {area === "staff" && (
+        <section>
+          <h2>Staff</h2>
+          <Staff staff={data.staff} onSaved={saved} />
+        </section>
+      )}
+    </Fragment>
+  );
+}
+
+// What a cinema still needs before it can have showings, if anything, e.g. "screens or opening hours".
+const missing = (c: AdminCinema) =>
+  [!c.rooms.length && "screens", !c.hours.length && "opening hours"].filter(Boolean).join(" or ");
+
+// Every cinema by state, to choose one, and a form to add another.
+function Cinemas({ cinemas, onSaved }: { cinemas: AdminCinema[]; onSaved: () => void }) {
+  const states = [...new Set(cinemas.map((c) => c.state))].sort();
+  const [adding, setAdding] = useState(false);
 
   return (
     <>
-      <section>
-        <h2>Check in</h2>
-        <CheckIn />
-      </section>
-      <section>
-        <h2>Add a film</h2>
-        <MovieForm onSaved={saved} />
-      </section>
-      <section>
-        <h2>Films</h2>
-        {data.movies.length ? (
-          data.movies.map((m) => (
-            <Film
-              key={m.movieID}
-              movie={m}
-              rooms={data.rooms}
-              formats={data.formats}
-              onSaved={saved}
-            />
-          ))
-        ) : (
-          <p className="none">No films yet.</p>
-        )}
-      </section>
-      <section>
-        <h2>Formats and prices</h2>
-        <p className="rule">
-          A seat costs its showing's format price plus its seat type's
-          surcharge, less its ticket type's discount. Bookings keep what they paid.
-        </p>
-        <ul className="showings">
-          {data.formats.map((f) => (
-            <FormatItem key={f.formatID} format={f} onSaved={saved} />
+      <div className="admin-top">
+        <h1 tabIndex={-1}>Choose a cinema</h1>
+        <button className="secondary" onClick={() => setAdding(true)}>
+          Add a cinema
+        </button>
+      </div>
+      <Drawer className="modal" open={adding} onClose={() => setAdding(false)}>
+        <h2>Add a cinema</h2>
+        <CinemaForm onSaved={onSaved} />
+      </Drawer>
+      {cinemas.length ? (
+        <dl className="cinema-index">
+          {states.map((s) => (
+            <div key={s}>
+              <dt>{s}</dt>
+              <dd>
+                <ul>
+                  {cinemas
+                    .filter((c) => c.state === s)
+                    .map((c) => {
+                      const todo = missing(c);
+                      return (
+                        <li key={c.cinemaID}>
+                          <Link to={`/admin/${c.cinemaID}`}>{c.name}</Link>
+                          {todo && <small>No {todo} yet</small>}
+                        </li>
+                      );
+                    })}
+                </ul>
+              </dd>
+            </div>
           ))}
-        </ul>
-        <h3>Add a format</h3>
-        <FormatForm onSaved={saved} />
-      </section>
-      <section>
-        <h2>Seat surcharges</h2>
-        <SurchargeForm surcharges={data.surcharges} onSaved={saved} />
-      </section>
-      <section>
-        <h2>Ticket types</h2>
-        <p className="rule">
-          Customers pick one for each seat. Seats start on the one with the
-          smallest discount.
-        </p>
-        <ul className="showings">
-          {data.ticketTypes.map((t) => (
-            <TicketTypeItem key={t.ticketTypeID} type={t} onSaved={saved} />
-          ))}
-        </ul>
-        <h3>Add a ticket type</h3>
-        <TicketTypeForm onSaved={saved} />
-      </section>
-      <section>
-        <h2>Cinemas</h2>
-        <Venues cinemas={data.cinemas} onSaved={saved} />
-      </section>
-      <section>
-        <h2>Staff</h2>
-        <Staff staff={data.staff} onSaved={saved} />
-      </section>
+        </dl>
+      ) : (
+        <p className="none">No cinemas yet.</p>
+      )}
     </>
+  );
+}
+
+const FILMS_PER_PAGE = 10;
+
+function Films({
+  movies,
+  cinema,
+  formats,
+  onSaved,
+}: {
+  movies: AdminMovie[];
+  cinema: AdminCinema;
+  formats: Format[];
+  onSaved: () => void;
+}) {
+  const [page, setPage] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const pages = Math.ceil(movies.length / FILMS_PER_PAGE);
+  // A delete can empty the last page.
+  const p = Math.min(page, pages - 1);
+
+  function go(to: number) {
+    setPage(to);
+    heading.current!.focus();
+  }
+
+  return (
+    <section>
+      <h2 ref={heading} tabIndex={-1}>
+        Films
+      </h2>
+      <p className="rule">Films are shared by every cinema. Open one to schedule it here.</p>
+      <details className="admin-film admin-add">
+        <summary>Add a film</summary>
+        <div className="admin-film-body">
+          <MovieForm onSaved={onSaved} />
+        </div>
+      </details>
+      {movies.length ? (
+        <>
+          {movies.slice(p * FILMS_PER_PAGE, (p + 1) * FILMS_PER_PAGE).map((m) => (
+            <Film key={m.movieID} movie={m} cinema={cinema} formats={formats} onSaved={onSaved} />
+          ))}
+          {pages > 1 && (
+            <nav className="row-actions" aria-label="Film pages">
+              <button className="secondary" onClick={() => go(p - 1)} disabled={p === 0}>
+                Previous
+              </button>
+              <p>
+                Page {p + 1} of {pages}
+              </p>
+              <button className="secondary" onClick={() => go(p + 1)} disabled={p === pages - 1}>
+                Next
+              </button>
+            </nav>
+          )}
+        </>
+      ) : (
+        <p className="none">No films yet.</p>
+      )}
+    </section>
   );
 }
 
 function Film({
   movie,
-  rooms,
+  cinema,
   formats,
   onSaved,
 }: {
   movie: AdminMovie;
-  rooms: Room[];
+  cinema: AdminCinema;
   formats: Format[];
   onSaved: () => void;
 }) {
+  // Rendered only once opened: every film's forms at once is hundreds of thousands of elements.
+  const [open, setOpen] = useState(false);
   const remove = useDelete(
     `/admin/movies/${movie.movieID}`,
     `Delete ${movie.title}?`,
     onSaved,
   );
-  const n = movie.showings.length;
+  const showings = movie.showings.filter((s) => cinema.rooms.some((r) => r.roomID === s.roomID));
+  const n = showings.length;
 
   return (
-    <details className="admin-film">
+    <details className="admin-film" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        <strong>{movie.title}</strong> {movie.rating} · {n} upcoming showing
-        {n === 1 ? "" : "s"}
-        {movie.featured && " · featured"}
+        <strong>{movie.title}</strong> <span className="rating">{movie.rating}</span>
+        <span className={n ? "count" : undefined}>
+          {n} upcoming showing{n === 1 ? "" : "s"} here
+        </span>
+        {movie.featured && <span>Featured</span>}
       </summary>
-      <div className="admin-film-body">
-        <MovieForm movie={movie} onSaved={onSaved} />
-        <div className="row-actions">
-          <button className="link" onClick={remove.run} disabled={remove.busy}>
-            Delete film
-          </button>
-          <Status error={remove.error} notice="" />
+      {open && (
+        <div className="admin-film-body admin-grid">
+          <section>
+            <h3>Upcoming showings at {cinema.name}</h3>
+            {n ? (
+              <ul className="showings">
+                {showings.map((s) => (
+                  <Showing
+                    key={s.eventID}
+                    movieID={movie.movieID}
+                    showing={s}
+                    cinema={cinema}
+                    formats={formats}
+                    onSaved={onSaved}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="none">None yet.</p>
+            )}
+            <h3>Add a showing</h3>
+            <ShowingForm movieID={movie.movieID} cinema={cinema} formats={formats} onSaved={onSaved} />
+          </section>
+          <section>
+            <h3>Film details</h3>
+            <MovieForm movie={movie} onSaved={onSaved} />
+            <div className="row-actions">
+              <button className="link" onClick={remove.run} disabled={remove.busy}>
+                Delete film
+              </button>
+              <Status error={remove.error} notice="" />
+            </div>
+          </section>
         </div>
-        <h3>Upcoming showings</h3>
-        {n ? (
-          <ul className="showings">
-            {movie.showings.map((s) => (
-              <Showing
-                key={s.eventID}
-                movieID={movie.movieID}
-                showing={s}
-                rooms={rooms}
-                formats={formats}
-                onSaved={onSaved}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="none">None.</p>
-        )}
-        <h3>Add a showing</h3>
-        <ShowingForm
-          movieID={movie.movieID}
-          rooms={rooms}
-          formats={formats}
-          onSaved={onSaved}
-        />
-      </div>
+      )}
     </details>
   );
 }
@@ -242,13 +406,13 @@ function Film({
 function Showing({
   movieID,
   showing,
-  rooms,
+  cinema,
   formats,
   onSaved,
 }: {
   movieID: string;
   showing: AdminShowing;
-  rooms: Room[];
+  cinema: AdminCinema;
   formats: Format[];
   onSaved: () => void;
 }) {
@@ -267,8 +431,8 @@ function Showing({
   return (
     <li>
       <p>
-        {when} · {showing.room} · {showing.format} · {n} seat
-        {n === 1 ? "" : "s"} sold
+        <strong>{when}</strong> · {cinema.rooms.find((r) => r.roomID === showing.roomID)?.name} · {showing.format} ·{" "}
+        {n} seat{n === 1 ? "" : "s"} sold
       </p>
       {n ? (
         <div className="row-actions">
@@ -297,7 +461,7 @@ function Showing({
         <ShowingForm
           movieID={movieID}
           showing={showing}
-          rooms={rooms}
+          cinema={cinema}
           formats={formats}
           onSaved={onSaved}
         />
@@ -418,13 +582,13 @@ function MovieForm({
 function ShowingForm({
   movieID,
   showing,
-  rooms,
+  cinema,
   formats,
   onSaved,
 }: {
   movieID: string;
   showing?: AdminShowing;
-  rooms: Room[];
+  cinema: AdminCinema;
   formats: Format[];
   onSaved: () => void;
 }) {
@@ -436,12 +600,11 @@ function ShowingForm({
       onSubmit={(e) => {
         const form = e.currentTarget;
         run(e, async (f) => {
-          // The time is on the cinema's clock, wherever the staff member is.
-          const room = rooms.find((r) => r.roomID === f.roomID)!;
           const body = {
             movieID,
             roomID: f.roomID,
-            startsAt: fromWallTime(f.startsAt, room.timeZone).toISOString(),
+            // The time is on the cinema's clock, wherever the staff member is.
+            startsAt: fromWallTime(f.startsAt, cinema.timeZone).toISOString(),
             formatID: f.formatID,
           };
           if (showing) await api.put(`/admin/events/${showing.eventID}`, body);
@@ -461,7 +624,7 @@ function ShowingForm({
             <option value="" disabled>
               Choose a screen
             </option>
-            {rooms.map((r) => (
+            {cinema.rooms.map((r) => (
               <option key={r.roomID} value={r.roomID}>
                 {r.name} ({r.capacity} seats)
               </option>
